@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AppShelf</title><link rel="stylesheet" href="style.css">
+<script defer src="messages.js"></script><script defer src="app.js"></script>
+</head>
+<body>
+<aside id="sidebar">
+  <div class="brand"><i class="logo" data-icon="books"></i>AppShelf</div>
+  <nav>
+    <h3 data-t="workspace"></h3>
+    <button class="host" id="home"><i data-icon="device"></i><span data-t="home"></span></button>
+    <button class="host" id="restore"><i data-icon="restore"></i><span data-t="restore"></span></button>
+    <button class="host" id="history"><i data-icon="clock"></i><span data-t="history"></span></button>
+    <h3 data-t="file"></h3>
+    <button class="host" id="import"><i data-icon="folder"></i><span data-t="import"></span></button>
+    <button class="host" id="export"><i data-icon="save"></i><span data-t="export"></span></button>
+  </nav>
+  <footer>
+    <label for="lang"><i data-icon="globe"></i><span data-t="language"></span></label>
+    <select id="lang"><option value="auto" data-t="auto"></option><option value="zh">简体中文</option><option value="en">English</option></select>
+    <div class="version"><span>AppShelf 0.1.0</span><span>Windows</span></div>
+  </footer>
+</aside>
+<main>
+  <header>
+    <div class="intro">
+      <div class="crumb"><button id="collapse" aria-controls="sidebar" aria-expanded="true"><i data-icon="sidebar"></i></button><span>Windows</span><b>/</b><span id="section"></span></div>
+      <h1 id="title"></h1>
+    </div>
+    <div class="actions">
+      <button id="rescan" class="plain"><i data-icon="refresh"></i><span data-t="rescan"></span></button>
+      <button id="action" class="primary"></button>
+    </div>
+  </header>
+  <div id="status" role="status"></div>
+  <div id="notice" hidden role="alert"></div>
+  <article>
+    <div class="toolbar"><div id="tabs"></div><label class="search"><i data-icon="search"></i><input id="search" type="search" autocomplete="off"></label></div>
+    <p id="help"></p>
+    <div id="scroll">
+      <table><thead><tr id="cols"></tr></thead><tbody id="rows"></tbody></table>
+      <div id="empty" hidden><i data-icon="books"></i><h2></h2><p></p></div>
+    </div>
+    <div class="bottom"><span id="counts"></span><button id="clear"></button></div>
+  </article>
+</main>
+<dialog id="confirm">
+  <h2 id="prompt"></h2><p id="warning"></p>
+  <ul id="review"></ul>
+  <div class="actions"><button id="cancel" class="plain" data-t="cancel"></button><button id="proceed" class="primary"></button></div>
+</dialog>
+</body></html>

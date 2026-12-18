@@ -1,0 +1,36 @@
+window.addEventListener('error',e=>document.body.dataset.err=e.message+' '+e.lineno);const [qaLocale,scene]=location.hash.slice(1).split('-');
+localStorage.setItem('lang',qaLocale);
+const demo={format:'appshelf/1',packages:['7zip.7zip','Bruno.Bruno','DBeaver.DBeaver.Community','Git.Git','Google.Chrome.EXE','LocalSend.LocalSend','Obsidian.Obsidian','ShareX.ShareX','VSCodium.VSCodium','voidtools.Everything'].map((id,i)=>({id,version:['26.06','4.4.0','26.3.0','2.56.1','144.0.0','1.16.1','1.15.1','22.5.0','1.105','1.4.1'][i]})),manual:['My tool','Portable editor'],preferences:{'Everything.show_mouseover':true,'ShareX.ShowTray':false}};
+let attempt=0,exportData=null,writes=0;
+window.__TAURI__={core:{invoke:async(cmd,args)=>{
+ if(cmd==='scan')return {manifest:structuredClone(demo),issues:[]};
+ if(cmd==='save'){exportData=args.manifest;return true}
+ if(cmd==='load')return {...demo,packages:[{id:'Git.Git',version:'1'},{id:'Other.App',version:'3.1.2'}],preferences:{'ShareX.ShowTray':true,'Everything.show_mouseover':false}};
+ if(cmd==='install'){attempt++;return attempt===1?10:0}
+ if(cmd==='preferences'){writes++;return}
+ throw Error(cmd)
+}}};
+addEventListener('load',async()=>{
+ const wait=()=>new Promise(r=>setTimeout(r,45));
+ const check=(v,k)=>{if(!v)throw Error(k)};
+ try{
+ await wait();
+ check($('rows').children.length===10,'scan');
+ $('search').value='Git';$('search').oninput();$('all').click();
+ $('tabs').children[1].click();$('all').click();
+ $('export').click();await wait();check(exportData.packages.length===1&&exportData.manual.length===2&&Object.keys(exportData.preferences).length===0,'export');
+ $('import').click();await wait();check($('rows').querySelectorAll('input').length===1,'skip installed');
+ $('all').click();$('action').click();check($('confirm').open,'prompt');$('cancel').click();check(attempt===0,'cancel');
+ $('action').click();$('proceed').click();await wait();check(attempt===1&&activeRows().length===1,'retry');
+ $('action').click();$('proceed').click();await wait();check(attempt===2&&!activeRows().length,'success');
+ $('tabs').children[2].click();$('rows').querySelector('input').click();$('action').click();$('proceed').click();await wait();
+ check(writes===1&&$('rows').querySelectorAll('input').length===1,'preference');
+ $('history').click();check($('rows').children.length===3,'log');
+ $('home').click();$('clear').click();$('rescan').click();await wait();
+ $('rows').querySelector('input').click();$('rows').children[3].querySelector('input').click();
+ if(scene==='preview'){ $('import').click();await wait();$('all').click()}
+ if(scene==='prefs')$('tabs').children[2].click();
+ check(document.querySelector('.toolbar').scrollWidth<=document.querySelector('.toolbar').clientWidth,'overflow');
+ document.body.dataset.qa='pass'
+ }catch(e){document.body.dataset.qa=String(e)}
+});

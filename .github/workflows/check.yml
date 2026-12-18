@@ -1,0 +1,31 @@
+name: Windows checks
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-2025
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: rustup update stable --no-self-update
+      - run: rustup default stable
+      - run: cargo fmt --check
+      - run: cargo test --locked --no-default-features
+      - run: node --check ui/app.js
+      - run: node tests/messages.cjs
+      - run: cargo build --locked --release
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: AppShelf-windows-x64
+          path: |
+            target/release/AppShelf.exe
+            target/release/WebView2Loader.dll
+            README*.md
+            LICENSE
+          retention-days: 14

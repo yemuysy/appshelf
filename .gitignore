@@ -1,0 +1,7 @@
+/target/
+/gen/
+/work/
+*.exe
+*.zip
+*.appshelf.json
+*.local
