@@ -18,7 +18,11 @@
 
 ![导入后核对版本和待安装项目](docs/screenshots/zh-CN/detail.png)
 
+![集中查看便携软件版本和回退选项](docs/screenshots/zh-CN/portable.png)
+
 <!-- /gallery -->
+
+**便携软件** 读取同级文件夹内九款自研软件的文件版本，也识别 DevPanel/Preview。按需逐项检查 GitHub，有多个副本时请核对路径。回退仅使用便携更新器保存的旧主程序。这些项目独立于 WinGet 导出清单。
 
 ## 使用方法
 

@@ -3,6 +3,8 @@ localStorage.setItem('lang',qaLocale);
 const demo={format:'appshelf/1',packages:['7zip.7zip','Bruno.Bruno','DBeaver.DBeaver.Community','Git.Git','Google.Chrome.EXE','LocalSend.LocalSend','Obsidian.Obsidian','ShareX.ShareX','VSCodium.VSCodium','voidtools.Everything'].map((id,i)=>({id,version:['26.06','4.4.0','26.3.0','2.56.1','144.0.0','1.16.1','1.15.1','22.5.0','1.105','1.4.1'][i]})),manual:['My tool','Portable editor'],preferences:{'Everything.show_mouseover':true,'ShareX.ShowTray':false}};
 let attempt=0,exportData=null,writes=0;
 window.__TAURI__={core:{invoke:async(cmd,args)=>{
+ if(cmd==='portable_list')return ['AppShelf','DevPanel','LanBridge','FileSort','BackupManager','DocNest','ProjectHub','AutoFlow','ModelHub'].map((name,i)=>({name,path:'D:/Apps/'+name+'/'+name+'.exe',version:i===4?'0.3.3':i<6?'0.2.0':'0.1.0',rollback:i<6}))
+ if(cmd==='portable_check')return {latest:'0.2.1',newer:true,bytes:123}
  if(cmd==='scan')return {manifest:structuredClone(demo),issues:[]};
  if(cmd==='save'){exportData=args.manifest;return true}
  if(cmd==='load')return {...demo,packages:[{id:'Git.Git',version:'1'},{id:'Other.App',version:'3.1.2'}],preferences:{'ShareX.ShowTray':true,'Everything.show_mouseover':false}};
@@ -28,6 +30,12 @@ addEventListener('load',async()=>{
  $('history').click();check($('rows').children.length===3,'log');
  $('home').click();$('clear').click();$('rescan').click();await wait();
  $('rows').querySelector('input').click();$('rows').children[3].querySelector('input').click();
+ $('portable').click();await wait()
+ check($('versions').children.length===9,'portable list')
+ const first=$('versions').firstElementChild
+ first.querySelector('button').click();await wait()
+ check(first.textContent.includes('0.2.0 → 0.2.1')&&first.querySelectorAll('button').length===2,'version actions')
+ if(scene!=='suite')$('suiteClose').click()
  if(scene==='preview'){ $('import').click();await wait();$('all').click()}
  if(scene==='prefs')$('tabs').children[2].click();
  check(document.querySelector('.toolbar').scrollWidth<=document.querySelector('.toolbar').clientWidth,'overflow');

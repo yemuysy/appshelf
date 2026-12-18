@@ -18,7 +18,11 @@ App interface shown with sample data.
 
 ![Review installed and missing packages](docs/screenshots/en/detail.png)
 
+![Check portable versions and rollback availability](docs/screenshots/en/portable.png)
+
 <!-- /gallery -->
+
+**Portable apps** reads file versions of the nine suite programs in sibling folders, including DevPanel/Preview. Check one entry at a time on GitHub. If multiple copies appear, confirm the path. Restore uses a previous executable saved by the portable updater. These entries stay separate from WinGet exports.
 
 ## Using AppShelf
 

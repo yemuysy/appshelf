@@ -259,6 +259,43 @@ document.addEventListener('keydown',e=>{
 document.querySelectorAll('[data-icon]').forEach(e=>icon(e,e.dataset.icon));
 scan();
 
+$('portable').onclick=()=>{$('suite').showModal();scanSuite()}
+$('suiteClose').onclick=()=>$('suite').close()
+$('scanSuite').onclick=scanSuite
+async function scanSuite(){
+ const note=$('suiteNote'),list=$('versions')
+ note.textContent=t('suiteBusy');list.replaceChildren();$('scanSuite').disabled=true
+ try{
+ const apps=await invoke('portable_list')
+ note.textContent=apps.length?'':t('suiteNone')
+ for(const {name,path,version,rollback} of apps){
+ const line=el('div'),title=el('div'),build=el('span',version||'—','build')
+ title.append(el('b',name),el('small',path))
+ if(apps.filter(a=>a.name===name).length>1)title.append(el('small',t('suiteMultiple')))
+ const check=el('button',t('suiteCheck'),'plain')
+ line.append(title,build,check)
+ const manage=async(restore,latest='')=>{
+ if(!confirm(t('suiteConfirm')+'\n'+path))return
+ try{await invoke('portable_task',{path,version,rollback:restore,latest,zh:lang()});note.textContent=t('suiteStarted')}
+ catch{note.textContent=t('suiteError')}
+ }
+ check.onclick=async()=>{
+ check.disabled=true;note.textContent=t('suiteBusy')
+ try{
+ const info=await invoke('portable_check',{path,version})
+ build.textContent=version+' → '+info.latest
+ if(info.newer&&info.bytes){check.textContent=t('suiteUpdate');check.onclick=()=>manage(false,info.latest);note.textContent=''}
+ else note.textContent=info.newer?t('suiteError'):version===info.latest?t('suiteCurrent'):t('suiteAhead')
+ }catch{note.textContent=t('suiteError')}
+ finally{check.disabled=false}
+ }
+ if(rollback){const back=el('button',t('suiteRestore'),'plain');back.onclick=()=>manage(true);line.append(back)}
+ list.append(line)
+ }
+ }catch{note.textContent=t('suiteError')}
+ finally{$('scanSuite').disabled=false}
+}
+
 ;(()=>{
  if(!window.__TAURI__?.core?.invoke)return;
  const messages={

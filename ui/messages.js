@@ -1,4 +1,10 @@
 const messages={
+portable:['便携软件','Portable apps'],suiteHelp:['检查 AppShelf 同级目录中的自研软件。逐项检查时连接 GitHub，显示本机版本 → 公开版本。','Find suite apps alongside AppShelf. Check a row on GitHub to see installed → published versions.'],
+suiteClose:['关闭','Close'],suiteCheck:['检查更新','Check'],suiteRestore:['回退','Restore'],suiteUpdate:['更新','Update'],suiteNone:['未找到可识别的程序。','No supported apps found.'],
+suiteCurrent:['已是最新','Current'],suiteAhead:['本机版本较新','Local build is newer'],suiteBusy:['正在读取…','Reading…'],suiteError:['无法读取版本，请检查本机文件、网络或发布状态。','Check local files, network or release availability.'],
+suiteConfirm:['请核对路径，先完成任务并退出目标程序。是否打开版本管理窗口？','Verify the path, finish tasks and quit the target app. Open the version manager?'],
+suiteStarted:['请在新窗口核对路径并确认。完成后重新扫描。','Check the path in the new window and confirm. Rescan when done.'],
+suiteMultiple:['发现多份安装，请核对路径。','Multiple copies. Check the path.'],
 workspace:['资料库','Library'],file:['清单文件','Manifests'],home:['本机软件','My software'],restore:['重装预览','Restore preview'],history:['任务记录','Activity'],
 import:['导入清单','Import list'],export:['导出所选','Export selection'],language:['语言','Language'],auto:['跟随系统','System default'],
 hide:['隐藏侧边栏','Hide sidebar'],show:['显示侧边栏','Show sidebar'],rescan:['重新扫描','Rescan'],search:['搜索当前列表','Search this list'],

@@ -111,6 +111,9 @@ fn main() {
     tauri::Builder::default()
         .manage(Mutex::new(Session::default()))
         .invoke_handler(tauri::generate_handler![
+            versions::portable_list,
+            versions::portable_check,
+            versions::portable_task,
             versions::release_info,
             versions::release_task,
             scan,

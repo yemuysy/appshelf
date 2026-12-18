@@ -18,7 +18,10 @@ fn parts(v: &str) -> Option<[u32; 3]> {
     a.next().is_none().then_some(n)
 }
 fn inspect() -> Result<Value, ()> {
-    let url = format!("https://api.github.com/repos/{REPO}/releases/latest");
+    inspect_for(REPO, "AppShelf", current())
+}
+fn inspect_for(repo: &str, app: &str, version: &str) -> Result<Value, ()> {
+    let url = format!("https://api.github.com/repos/{repo}/releases/latest");
     let mut c = Command::new("curl");
     #[cfg(windows)]
     {
@@ -47,8 +50,8 @@ fn inspect() -> Result<Value, ()> {
         .as_str()
         .and_then(|s| s.strip_prefix('v'))
         .ok_or(())?;
-    let newer = parts(v).ok_or(())? > parts(current()).ok_or(())?;
-    let name = format!("AppShelf-v{v}-windows-x64.zip");
+    let newer = parts(v).ok_or(())? > parts(version).ok_or(())?;
+    let name = format!("{app}-v{v}-windows-x64.zip");
     let bytes = release["assets"]
         .as_array()
         .and_then(|a| a.iter().find(|asset| asset["name"] == name))
@@ -81,6 +84,16 @@ pub fn release_task(rollback: bool, zh: bool, version: String) -> Result<(), ()>
     if exe.file_name().and_then(|x| x.to_str()) != Some("AppShelf.exe") {
         return Err(());
     }
+    run_task(root, "AppShelf", REPO, rollback, zh, version)
+}
+fn run_task(
+    root: &std::path::Path,
+    app: &str,
+    repo: &str,
+    rollback: bool,
+    zh: bool,
+    version: String,
+) -> Result<(), ()> {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -95,11 +108,132 @@ pub fn release_task(rollback: bool, zh: bool, version: String) -> Result<(), ()>
             .args([
                 "-NoProfile",
                 "-Command",
-                include_str!("../Manage-Version.ps1"),
+                &include_str!("../Manage-Version.ps1")
+                    .replace(REPO, repo)
+                    .replace("AppShelf", app),
             ])
             .spawn()
             .map_err(|_| ())?;
     }
     let _ = (zh, root);
     Ok(())
+}
+
+const APPS: &[(&str, &str)] = &[
+    ("BackupManager", "yemuysy/backup-manager"),
+    ("AppShelf", "yemuysy/appshelf"),
+    ("FileSort", "yemuysy/filesort"),
+    ("DevPanel", "yemuysy/devpanel"),
+    ("LanBridge", "yemuysy/lanbridge"),
+    ("DocNest", "yemuysy/docnest"),
+    ("ProjectHub", "yemuysy/projecthub"),
+    ("AutoFlow", "yemuysy/autoflow"),
+    ("ModelHub", "yemuysy/modelhub"),
+];
+fn targets() -> Result<Vec<Value>, ()> {
+    let exe = std::env::current_exe().map_err(|_| ())?;
+    let base = exe.parent().and_then(std::path::Path::parent).ok_or(())?;
+    let mut paths = vec![];
+    for (name, _) in APPS {
+        let mut dirs = vec![base.join(name)];
+        if *name == "DevPanel" {
+            dirs.push(base.join(name).join("Preview"))
+        }
+        if *name == "AppShelf" {
+            dirs = vec![exe.parent().ok_or(())?.into()]
+        }
+        for dir in dirs {
+            let file = dir.join(format!("{name}.exe"));
+            if file.is_file()
+                && file.canonicalize().ok().is_some_and(|v| {
+                    v.to_string_lossy()
+                        .trim_start_matches(r"\\?\")
+                        .eq_ignore_ascii_case(&file.to_string_lossy())
+                })
+            {
+                paths.push(json!({"name":name,"path":file}))
+            }
+        }
+    }
+    if paths.is_empty() {
+        return Ok(paths);
+    }
+    let shell = std::path::PathBuf::from(std::env::var_os("SystemRoot").ok_or(())?)
+        .join("System32/WindowsPowerShell/v1.0/powershell.exe");
+    let mut c = Command::new(shell);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        c.creation_flags(0x08000000);
+    }
+    let out = c
+        .env(
+            "PORTABLE_JSON",
+            serde_json::to_string(&paths).map_err(|_| ())?,
+        )
+        .args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            include_str!("portable.ps1"),
+        ])
+        .output()
+        .map_err(|_| ())?;
+    if !out.status.success() {
+        return Err(());
+    }
+    let values: Vec<Value> = serde_json::from_slice(&out.stdout).map_err(|_| ())?;
+    if values.len() != paths.len() {
+        return Err(());
+    }
+    for (p, v) in paths.iter_mut().zip(values) {
+        p["version"] = v["version"].clone();
+        p["rollback"] = v["rollback"].clone();
+    }
+    Ok(paths)
+}
+#[tauri::command]
+pub async fn portable_list() -> Result<Vec<Value>, ()> {
+    tauri::async_runtime::spawn_blocking(targets)
+        .await
+        .map_err(|_| ())?
+}
+fn resolve(path: &str, version: &str) -> Result<(&'static str, &'static str), ()> {
+    let list = targets()?;
+    let target = list
+        .iter()
+        .find(|p| p["path"] == path && p["version"] == version)
+        .ok_or(())?;
+    APPS.iter()
+        .copied()
+        .find(|(name, _)| target["name"] == *name)
+        .ok_or(())
+}
+#[tauri::command]
+pub async fn portable_check(path: String, version: String) -> Result<Value, ()> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let (app, repo) = resolve(&path, &version)?;
+        inspect_for(repo, app, &version)
+    })
+    .await
+    .map_err(|_| ())?
+}
+#[tauri::command]
+pub async fn portable_task(
+    path: String,
+    version: String,
+    latest: String,
+    rollback: bool,
+    zh: bool,
+) -> Result<(), ()> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let (app, repo) = resolve(&path, &version)?;
+        if !rollback && parts(&latest).ok_or(())? <= parts(&version).ok_or(())? {
+            return Err(());
+        }
+        let dir = std::path::Path::new(&path).parent().ok_or(())?;
+        run_task(dir, app, repo, rollback, zh, latest)
+    })
+    .await
+    .map_err(|_| ())?
 }
