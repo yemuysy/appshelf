@@ -4,6 +4,22 @@ English · [简体中文](README.zh-CN.md) · Windows x64 preview · MIT
 
 Save a local JSON list of applications and chosen display preferences. On a new PC, compare the list, approve missing installs, then restore preferences. Installers are not embedded. Reinstallation requires a network connection.
 
+<!-- gallery -->
+
+[Download](https://github.com/yemuysy/appshelf/releases/latest) · [All releases](https://github.com/yemuysy/appshelf/releases)
+
+[![CI](https://github.com/yemuysy/appshelf/actions/workflows/check.yml/badge.svg)](https://github.com/yemuysy/appshelf/actions) [![Release](https://img.shields.io/github/v/release/yemuysy/appshelf)](https://github.com/yemuysy/appshelf/releases) [![MIT](https://img.shields.io/badge/license-MIT-25805f)](LICENSE)
+
+![Select apps to migrate](docs/screenshots/en/overview.png)
+
+App interface shown with sample data.
+
+## Review installed and missing packages
+
+![Review installed and missing packages](docs/screenshots/en/detail.png)
+
+<!-- /gallery -->
+
 ## Using AppShelf
 
 1. Extract the portable ZIP. Keep WebView2Loader.dll alongside AppShelf.exe if included. Open AppShelf.exe on Windows with WinGet and WebView2 installed. This preview is unsigned.
@@ -32,3 +48,11 @@ cargo build --locked --release
 ~~~
 
 Restore tests use disposable fixtures. UI tests mock WinGet and never install software. On Windows, optionally run cargo test --locked --no-default-features real_inventory -- --ignored to exercise the real scan. Windows GNU builds also require the generated WebView2Loader.dll.
+
+## Updates and recovery
+
+Open **Version & updates** in the sidebar to check stable releases on demand. The Windows x64 portable updater checks the archive against the SHA-256 digest published by GitHub. The digest is not a code signature. Finish active tasks, close the app, check the destination and type YES to replace the executable. Extract a full release separately when dependencies change.
+
+The previous executable is kept under Versions. Select Restore previous in the version dialog. If startup fails, exit all instances, save the current executable separately and copy the desired version back under its original filename. Rollback covers the main binary only. User files and settings are separate. No rollback exists on a fresh install.
+
+Main branch builds produce test packages. Push a matching vX.Y.Z tag to publish after required checks pass. Windows packages are unsigned.

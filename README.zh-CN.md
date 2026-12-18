@@ -4,6 +4,22 @@
 
 用一份本地 JSON 清单记录常用软件和选定的显示偏好，在换机或重装后查看差异、确认安装并恢复偏好。清单不含安装包，重新安装需要联网。
 
+<!-- gallery -->
+
+[下载成品](https://github.com/yemuysy/appshelf/releases/latest) · [全部版本](https://github.com/yemuysy/appshelf/releases)
+
+[![CI](https://github.com/yemuysy/appshelf/actions/workflows/check.yml/badge.svg)](https://github.com/yemuysy/appshelf/actions) [![Release](https://img.shields.io/github/v/release/yemuysy/appshelf)](https://github.com/yemuysy/appshelf/releases) [![MIT](https://img.shields.io/badge/license-MIT-25805f)](LICENSE)
+
+![选取需要迁移的软件](docs/screenshots/zh-CN/overview.png)
+
+桌面界面使用示例数据。
+
+## 导入后核对版本和待安装项目
+
+![导入后核对版本和待安装项目](docs/screenshots/zh-CN/detail.png)
+
+<!-- /gallery -->
+
 ## 使用方法
 
 1. 完整解压便携包，双击 AppShelf.exe。如附带 WebView2Loader.dll，请保持两者位于同一目录。需要 Windows 的 WinGet 和 WebView2 运行时。此版本未签名。
@@ -32,3 +48,11 @@ cargo build --locked --release
 ~~~
 
 配置恢复测试只写入模拟文件。界面测试使用模拟 WinGet 服务，不安装任何应用。Windows 可选运行 cargo test --locked --no-default-features real_inventory -- --ignored 验证实际扫描。Windows GNU 构建需一并分发生成的 WebView2Loader.dll。
+
+## 版本、下载与恢复
+
+点击侧栏的“版本与更新”，按需访问 GitHub 稳定版。Windows x64 便携版可以启动版本管理窗口。确认路径，完成任务并退出应用，输入 YES 后才更换主程序。下载包使用 GitHub 发布附件提供的 SHA-256 核验。摘要检查不等于代码签名。若第三方依赖变化，请单独解压完整包。
+
+上次的可执行文件会保留在 Versions 目录。可在版本窗口选择回退。如果程序无法启动，先退出所有实例，把当前主程序另存，再将 Versions 下所需的文件复制回应用目录并恢复原文件名。此回退仅覆盖主程序，不迁移或恢复用户数据。首次安装没有旧版本。
+
+主分支运行打包检查。推送与源码版本匹配的 vX.Y.Z 标签，所有必需平台测试、构建成功后自动发布正式附件。Windows 程序未签名。

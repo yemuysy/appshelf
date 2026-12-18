@@ -1,4 +1,5 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+mod versions;
 use appshelf::{Inventory, Manifest, Options, Result};
 use std::sync::Mutex;
 
@@ -110,6 +111,8 @@ fn main() {
     tauri::Builder::default()
         .manage(Mutex::new(Session::default()))
         .invoke_handler(tauri::generate_handler![
+            versions::release_info,
+            versions::release_task,
             scan,
             save,
             load,
