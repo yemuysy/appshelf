@@ -48,7 +48,7 @@ header,.toolbar,.bottom{justify-content:space-between}header{gap:12px}.actions{g
 h1{font-size:25px;font-weight:650;letter-spacing:-.5px;line-height:1.42;margin-top:8px;text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
 .primary,.plain{border:1px solid var(--line);border-radius:18px;background:var(--body);padding:7px 14px;height:34px;font-size:13px}
 .primary{color:#fff;background:#0066d6;border-color:#0066d6}.primary:hover{background:#005abd}
-#status{gap:7px;margin:5px 0 17px;min-height:18px}
+#status{overflow-wrap:anywhere;gap:7px;margin:5px 0 17px;min-height:18px}
 #status:before{content:"○";font-size:12px}
 #status.ok:before{content:"●";color:var(--ok);font-size:10px}#status.err:before{content:"!";color:var(--warn);font-weight:bold}
 article{display:flex;flex-direction:column;min-height:0;flex:1}

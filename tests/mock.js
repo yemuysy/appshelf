@@ -2,13 +2,32 @@ window.addEventListener('error',e=>document.body.dataset.err=e.message+' '+e.lin
 localStorage.setItem('lang',qaLocale);
 const demo={format:'appshelf/1',packages:['7zip.7zip','Bruno.Bruno','DBeaver.DBeaver.Community','Git.Git','Google.Chrome.EXE','LocalSend.LocalSend','Obsidian.Obsidian','ShareX.ShareX','VSCodium.VSCodium','voidtools.Everything'].map((id,i)=>({id,version:['26.06','4.4.0','26.3.0','2.56.1','144.0.0','1.16.1','1.15.1','22.5.0','1.105','1.4.1'][i]})),manual:['My tool','Portable editor'],preferences:{'Everything.show_mouseover':true,'ShareX.ShowTray':false}};
 let attempt=0,exportData=null,writes=0;
+let pendingScan,releaseScan,releaseInstall,importFailure=false;
 window.__TAURI__={core:{invoke:async(cmd,args)=>{
- if(cmd==='release_info')return {version:'0.2.2',repo:'yemuysy/appshelf',windows:true};
+ if(cmd==='release_info')return {version:'0.2.3',repo:'yemuysy/appshelf',windows:true};
  if(cmd==='portable_list')return ['AppShelf','DevPanel','LanBridge','FileSort','BackupManager','DocNest','QuickFind','AutoFlow','ModelHub'].map((name,i)=>({name,path:'D:/Apps/'+name+(name==='DevPanel'?'/Preview/':'/')+name+'.exe',version:['0.2.1','0.3.2','0.3.1','0.5.4','0.3.3','0.2.2','0.2.0','0.1.2','0.1.1'][i],rollback:i<7}))
  if(cmd==='portable_check')return {latest:'0.2.2',newer:true,bytes:123}
+ if(cmd==='scan'&&pendingScan){
+   pendingScan=args.id;
+   return new Promise((resolve,reject)=>{releaseScan=reject});
+ }
+ if(cmd==='cancel_scan'){
+   if(args.id!==pendingScan)throw Error('stale scan');
+   releaseScan('scanCancelled');return;
+ }
+ if(cmd==='scan'&&scene==='lifecycle'){
+   const manifest=structuredClone(demo);manifest.packages[0].version='';
+   return {manifest,issues:[],multiple:['7zip.7zip']}
+ }
  if(cmd==='scan')return {manifest:structuredClone(demo),issues:[]};
  if(cmd==='save'){exportData=args.manifest;return true}
+ if(cmd==='load'&&importFailure)throw 'versionConflict';
+ if(cmd==='load'&&['lifecycle','closing'].includes(scene))return {...demo,packages:['Acme.Editor','Acme.Notebook','Acme.Reader'].map(id=>({id,version:'1.0'}))};
  if(cmd==='load')return {...demo,packages:[{id:'Git.Git',version:'1'},{id:'Other.App',version:'3.1.2'}],preferences:{'ShareX.ShowTray':true,'Everything.show_mouseover':false}};
+ if(cmd==='install'&&['lifecycle','closing'].includes(scene)){
+  attempt++;
+  return new Promise(resolve=>{releaseInstall=resolve});
+ }
  if(cmd==='install'){attempt++;return attempt===1?10:0}
  if(cmd==='preferences'){writes++;return}
  throw Error(cmd)
@@ -19,11 +38,40 @@ addEventListener('load',async()=>{
  try{
  await wait();
  check($('rows').children.length===10,'scan');
+ if(['lifecycle','closing','scanning','conflict'].includes(scene)){
+   if(scene==='lifecycle')check($('rows').textContent.includes(t('multipleVersions')),'multiple versions');
+   $('rows').querySelector('input').click();pendingScan=true;
+   $('rescan').click();await wait();
+   check($('action').textContent===t('cancelScan')&&!$('action').disabled,'cancel available');
+   if(scene==='scanning'){document.body.dataset.qa='pass';return}
+   $('action').click();await wait();
+   check(!busy&&notification[0]==='scanCancelled'&&pack().packages.length===1,'cancel preserves selection');
+   pendingScan=false;$('rescan').click();await wait();
+   check(!busy&&local.packages.length===10&&pack().packages.length===1,'rescan');
+   $('import').click();await wait();const last=plan;
+   importFailure=true;$('import').click();await wait();
+   check(plan===last&&$('notice').textContent.includes(t('versionConflict'))&&$('notice').textContent.includes(t('previousPlan')),'conflict');
+   if(scene==='conflict'){document.body.dataset.qa='pass';return}
+   $('all').click();$('action').click();$('proceed').click();await wait();
+   check(attempt===1&&busy==='batch','busy');
+   if(scene==='lifecycle'){
+     $('action').click();releaseInstall(0);await wait();
+     check(attempt===1&&!busy&&notification[0]==='stopped'&&notification[1].skipped===2&&activeRows().length===2,'stop between items');
+     $('action').click();$('proceed').click();await wait();
+   }
+   window.dispatchEvent(new Event('appshelf-closing'));await wait();
+   check(closing&&cancelled&&busy==='batch'&&$('action').disabled&&$('notice').textContent===t('closing'),'pending close');
+   check($('status').textContent.includes('Acme.')&&document.body.scrollWidth<=innerWidth,'visible progress');
+   if(scene==='closing'){document.body.dataset.qa='pass';return}
+   releaseInstall(41);await wait();
+   check(!busy&&attempt===2&&notification[0]==='closeResult'&&notification[1].skipped===1&&log[0].code==='0x29','final result');
+   document.body.dataset.qa='pass';return
+ }
  const settings=$('appSettings'),entry=$('openSettings');
  entry.focus();entry.click();
  check(settings.open&&settings.contains($('lang'))&&settings.contains($('versionButton')),'settings');
  $('versionButton').click();await wait();
- check($('releaseWindow').open&&$('releaseWindow').textContent.includes('0.2.2'),'update');
+ check($('releaseWindow').open&&$('releaseWindow').textContent.includes('0.2.3'),'update');
  $('releaseWindow').close();await wait();
  $('finishPrefs').click();
  check(!settings.open&&document.activeElement===entry,'focus');

@@ -20,6 +20,23 @@ App interface shown with sample data.
 
 ![Check portable versions and rollback availability](docs/screenshots/en/portable.png)
 
+## Cancel scans, resolve conflicts and close safely
+
+- **Cancel scan** keeps the last successful inventory and selections. Select Rescan after canceling the first scan. The export command has a 100-second limit. Closing during a scan stops the scan and removes its temporary inventory. If Windows blocks process management, AppShelf reports the restriction and stops the scan.
+- **Conflicting versions** for one package ID block import. IDs are case-insensitive. The previous list stays loaded. Keep the original file, verify the source and retain one version per ID in a copy. Identical WinGet entries merge. AppShelf lists reject repeated IDs, duplicate preference keys and mixed formats. Local side-by-side installations show **Multiple versions**. They stay excluded from installation and export with a blank version.
+- **Stop after current** keeps the window open and leaves unprocessed items selected. Closing during installation or preference changes stops the queue, waits for the current item, briefly displays the result and exits. AppShelf never forces the installer to quit. Check for any pending Windows approval or installer prompts. When you return, rescan and reimport the original list to review missing packages before retrying.
+
+![AppShelf shows the current package and stops the queue after a close request](docs/screenshots/en/closing.png)
+
+<details>
+<summary>See scan cancellation and import conflicts</summary>
+
+![Cancel a rescan](docs/screenshots/en/scanning.png)
+
+![The previous list stays loaded after an import conflict](docs/screenshots/en/conflict.png)
+
+</details>
+
 ## AppShelf Settings
 
 ![Language and version controls in AppShelf Settings](docs/screenshots/en/settings.png)
@@ -38,14 +55,14 @@ Lists show up to 100 rows per page. Search and sorting cover the full tab. The h
 2. In My software, check the packages you need. The header checkbox affects only eligible, filtered rows. Selection persists across tabs. The Manual tab captures recognized unmatched-package notices, which may include drivers and system components. These are reminders only. Coverage depends on WinGet version, language and source.
 3. Optionally choose App preferences and export to a new JSON filename. Save it somewhere you can access after reinstallation. Package IDs, versions and selected display options are plain text. Keep the file private.
 4. Import the file on the destination PC. JSON exports limited to the WinGet community source are also accepted. Review the exact IDs and source in Restore preview. Only approve trusted entries. Import alone does not run commands.
-5. Installed packages are skipped regardless of version. WinGet installs missing packages sequentially using current versions. Windows may request elevation. AppShelf does not auto-accept agreements or force reboots. Packages requiring interaction may fail. Check exit codes in Activity and retry after resolving the issue. Stop cancels subsequent jobs only. Wait for the current job before closing. Rescan to verify installed versions.
+5. Installed packages are skipped regardless of version. WinGet installs missing packages sequentially using current versions. Windows may request elevation. AppShelf does not auto-accept agreements or force reboots. Packages requiring interaction may fail. Check exit codes in Activity and retry after resolving the issue. Choose Stop after current to keep the window open and review the result. Rescan to verify installed versions.
 6. Preferences require a separate confirmation. Launch the target app once, exit it completely and rescan. Only 6 Everything and 9 ShareX boolean display preferences are supported. Missing keys are skipped. Only the standard UTF-8 Everything.ini and ShareX ApplicationConfig.json locations are supported. A complete .bak copy is saved beside each changed file. Backups may contain personal data. Never share them. To roll back, close the app, keep a copy of its current settings and restore the backup under the original filename.
 
 ## Controls and privacy
 
 - Ctrl+F searches, Ctrl+R rescans, Ctrl+O imports, Ctrl+S exports, Ctrl+B toggles the sidebar and Ctrl+1 through 3 switch tabs.
 - Select English, Simplified Chinese or the system language in Settings. The selection stays on the device. Appearance follows the system. Activity keeps the last 1,000 entries for the current session.
-- Nothing is selected initially. Scanning uses winget export and can contact the software source. AppShelf reads local settings to extract allowlisted display options and removes the temporary scan file. AppShelf does not upload your manifest. Imported preferences are restricted to known boolean keys. A manifest cannot specify commands or destination paths.
+- Nothing is selected initially. Scanning uses winget export and can contact the software source. AppShelf reads local settings to extract allowlisted display options and removes the temporary scan file. If cleanup fails, check the current scan’s appshelf-… folder under Windows temporary files. Keep its packages.json private. AppShelf does not upload your manifest. Imported preferences are restricted to known boolean keys. A manifest cannot specify commands or destination paths.
 - This build is for Windows only. It does not uninstall software or migrate drivers, accounts or credentials.
 
 ## Development
@@ -57,6 +74,7 @@ cargo test --locked --no-default-features
 node tests/messages.cjs
 node tests/ui.cjs "<Chrome or Chromium executable>"
 cargo build --locked --release
+cargo test --locked --release --bin AppShelf
 ~~~
 
 Restore tests use disposable fixtures. UI tests mock WinGet and never install software. On Windows, optionally run cargo test --locked --no-default-features real_inventory -- --ignored to exercise the real scan. Windows GNU builds also require the generated WebView2Loader.dll.

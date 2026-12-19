@@ -40,6 +40,7 @@ const PAGE_SIZE=100, LOG_LIMIT=1000;
 let pageIndex=0,trimmed=false;
 let pref=savedLanguage(),page='home',tab='packages',local=null,plan=null,stamp='',issues=[];
 let busy='',notification=null,progress={},cancelled=false,sort=0,dir=1;
+let multiple=new Set(),scanId=Date.now(),scanStopping=false,closing=false;
 const log=[];
 const selected=()=>checked[page];
 const actionKey=()=>page==='home'?'export':!plan?'import':tab==='preferences'?'apply':'install';
@@ -51,10 +52,11 @@ function rowsOf(section=tab){
   const base=local||blank();
   const present=restoring&&section==='packages'?new Map(base.packages.map(p=>[p.id.toLowerCase(),p])):null;
   if(section==='packages')return data.packages.map(p=>{
-    const here=present?.get(p.id.toLowerCase());
+    const key=p.id.toLowerCase(),here=present?.get(key);
+    const installedVersion=multiple.has(key)?t('multipleVersions'):(restoring?here:p)?.version||'—';
     const state=!local?'scanFailed':!here?'missing':here.version&&p.version&&here.version!==p.version?'different':'installed';
     return {id:'p:'+p.id,label:p.id,ok:!restoring||!!local&&!here,
-      cols:restoring?[p.id,p.version||'—',here?.version||'—',t(state)]:[p.id,p.version||'—',t('installed')],
+      cols:restoring?[p.id,p.version||'—',installedVersion,t(state)]:[p.id,installedVersion,t('installed')],
       color:!restoring||state==='installed'?'good':state==='missing'?'bad':''};
   });
   if(section==='manual')return data.manual.map((s,i)=>({id:'m:'+i,label:s,ok:!restoring,cols:[s,t('note')]}));
@@ -90,14 +92,18 @@ function render(){
     $(k).classList.toggle('selected',k===page);$(k).setAttribute('aria-pressed',String(k===page));
   }
   $('section').textContent=t(home?'pick':page);$('title').textContent=t(page);
-  $('rescan').disabled=!!busy;$('rescan').hidden=hist;
-  $('export').disabled=!!busy||!checked.home.size||!local;$('import').disabled=!!busy;
-  $('action').hidden=busy!=='batch'&&(hist||!home&&!!plan&&tab==='manual');
-  const info=busy==='scan'?'busy':busy==='batch'?'running':hist?'activityHint':home&&local?'updated':home?'scanFailed':plan?'loaded':'openFirst';
-  $('status').textContent=t(info,busy==='batch'?progress:{time:stamp});$('status').className=busy?'':!local?'err':'ok';
-  $('notice').hidden=!notification&&!issues.length;
-  $('notice').textContent=notification?t(...notification):issues.length?t('prefsRead')+' · '+issues.join(', '):'';
-  $('notice').className=['exported','done'].includes(notification?.[0])?'info':'';
+  const scanning=busy==='scan';
+  $('rescan').disabled=!!busy||closing;$('rescan').hidden=hist||scanning;
+  for(const id of ['portable','openSettings'])$(id).disabled=closing;
+  $('export').disabled=!!busy||!checked.home.size||!local;$('import').disabled=!!busy||closing;
+  $('action').hidden=!scanning&&busy!=='batch'&&(hist||!home&&!!plan&&tab==='manual');
+  const info=scanning?(scanStopping?'cancelling':'busy'):busy==='batch'?'running':hist?'activityHint':home&&local?'updated':home?(notification?.[0]==='scanCancelled'?'scanCancelled':'scanFailed'):plan?'loaded':'openFirst';
+  $('status').textContent=t(info,busy==='batch'?progress:{time:stamp});$('status').className=busy||info==='scanCancelled'?'':!local?'err':'ok';
+  $('notice').hidden=(!notification&&!issues.length)||info==='scanCancelled';
+  $('notice').textContent=notification?t(notification[0],notification[1]):issues.length?t('prefsRead')+' · '+issues.join(', '):'';
+  if(notification?.[2])$('notice').append(' '+t(notification[2]));
+  const informational=['exported','done','scanCancelled','stopped','closeResult','closingScan','closing'];
+  $('notice').className=informational.includes(notification?.[0])&&!notification[1]?.fail?'info':'';
   $('tabs').replaceChildren();$('tabs').hidden=hist||!loaded;
   if(!hist&&loaded)for(const k of tabs){
     const b=el('button',t(k),tab===k?'active':'');
@@ -156,9 +162,9 @@ function table(){
       const n=eligible.filter(r=>s.has(r.id)).length;
       $('all').indeterminate=n>0&&n<eligible.length;$('all').checked=!!n&&n===eligible.length;
     }
-    $('export').disabled=!!busy||!local||!checked.home.size;
-    $('action').disabled=busy==='batch'?cancelled:!!busy||actionKey()!=='import'&&(!pick||!local);
-    $('action').textContent=busy==='batch'?t(cancelled?'stopping':'stop'):t(actionKey())+(pick?' ('+pick+')':'');
+    $('export').disabled=!!busy||closing||!local||!checked.home.size;
+    $('action').disabled=closing||(busy==='scan'?scanStopping:busy==='batch'?cancelled:!!busy||actionKey()!=='import'&&(!pick||!local));
+    $('action').textContent=busy==='scan'?t(scanStopping?'cancelling':'cancelScan'):busy==='batch'?t(cancelled?'stopping':'stop'):t(actionKey())+(pick?' ('+pick+')':'');
     $('counts').textContent=t('visible',{n:rows.length})+(canPick?'   ·   '+t('selected',{n:pick}):'');
     if(canPick&&pages>1)$('counts').append(el('span',t('allPages'),'pageHint'));
     if(hist&&trimmed)$('counts').append(el('span',t('recentLimit',{n:LOG_LIMIT}),'pageHint'));
@@ -188,33 +194,46 @@ function table(){
   }
   $('rows').replaceChildren(frag);sync();
   $('empty').hidden=!!rows.length;
-  $('empty').querySelector('h2').textContent=t(q?'nomatch':hist?'empty':!home&&!plan?'openFirst':!local?busy==='scan'?'busy':'scanFailed':'empty');
+  $('empty').querySelector('h2').textContent=t(q?'nomatch':hist?'empty':!home&&!plan?'openFirst':!local?busy==='scan'?'busy':notification?.[0]==='scanCancelled'?'empty':'scanFailed':'empty');
   $('empty').querySelector('p').textContent=!home&&!hist&&!plan?t('openHint'):'';
 }
+async function cancelScan(){
+  if(busy!=='scan'||scanStopping||closing)return;
+  const id=scanId;
+  scanStopping=true;render();
+  try{await invoke('cancel_scan',{id})}
+  catch(e){if(busy==='scan'&&id===scanId){scanStopping=false;alertText(errorKey(e));render()}}
+}
 async function scan(){
-  if(busy)return;
-  busy='scan';alertText();render();
+  if(busy||closing)return;
+  busy='scan';scanStopping=false;alertText();render();
   try{
-    const info=await invoke('scan');
+    const info=await invoke('scan',{id:++scanId});
     const reminders=new Set((local?.manual||[]).filter((_,i)=>checked.home.has('m:'+i)));
-    local=info.manifest;issues=info.issues;stamp=now();
+    local=info.manifest;multiple=new Set(info.multiple||[]);issues=info.issues;stamp=now();
     const allowed=new Set([...local.packages.map(x=>'p:'+x.id),...Object.keys(local.preferences).map(k=>'s:'+k)]);
 
     checked.home=new Set([...checked.home].filter(k=>allowed.has(k)));
     local.manual.forEach((name,i)=>{if(reminders.has(name))checked.home.add('m:'+i)});
     checked.restore.clear();
-  }catch(e){local=null;issues=[];checked.home.clear();checked.restore.clear();alertText(errorKey(e))}
-  finally{busy='';render()}
+  }catch(e){
+    if(e!=='scanCancelled'){local=null;multiple.clear();issues=[];checked.home.clear();checked.restore.clear()}
+    alertText(errorKey(e))
+  }finally{
+    busy='';render();
+    if(scanStopping&&!closing&&document.activeElement===document.body&&!$('rescan').hidden)$('rescan').focus();
+    scanStopping=false;
+  }
 }
 async function file(mode){
-  if(busy)return;
+  if(busy||closing)return;
   busy=mode;alertText();render();
   try{
     if(mode==='load'){
       const m=await invoke('load');
       if(m){plan=m;checked.restore.clear();navigate('restore',m.packages.length?'packages':m.manual.length?'manual':'preferences')}
     }else if(await invoke('save',{manifest:pack()})){alertText('exported')}
-  }catch(e){alertText(errorKey(e))}
+  }catch(e){notification=[errorKey(e),{},mode==='load'&&plan?'previousPlan':null]}
   finally{busy='';render()}
 }
 function review(){
@@ -248,15 +267,27 @@ async function batch(jobs,apps){
         await invoke('preferences',{app:id,updates});Object.assign(local.preferences,updates);
       }
       for(const row of group)checked.restore.delete(row.id);ok+=group.length;
-    }catch(e){result=errorKey(e);fail+=group.length}
+    }catch(e){
+      if(e==='closing'){closing=cancelled=true;break}
+      result=errorKey(e);fail+=group.length
+    }
     log.unshift({id,time:now(),key:result,code});
     if(log.length>LOG_LIMIT){log.length=LOG_LIMIT;trimmed=true;}
   }
-  busy='';alertText('done',{ok,fail});render();
+  busy='';alertText(closing?'closeResult':cancelled?'stopped':'done',{ok,fail,skipped:jobs.length-ok-fail});render();
 }
+window.addEventListener('appshelf-closing',()=>{
+  closing=cancelled=true;
+  for(const dialog of document.querySelectorAll('dialog[open]'))dialog.close();
+  if(busy==='scan')scanStopping=true;
+  alertText(busy==='scan'?'closingScan':'closing');render()
+});
+window.addEventListener('appshelf-close-failed',()=>{
+  closing=false;alertText('closeFailed');render()
+});
 $('rescan').onclick=scan;
 $('export').onclick=()=>file('save');$('import').onclick=()=>file('load');
-$('action').onclick=()=>{if(busy==='batch'){cancelled=true;render();return}if(!busy){const k=actionKey();if(k==='export'||k==='import')$(k).click();else review()}};
+$('action').onclick=()=>{if(busy==='scan'){void cancelScan();return}if(busy==='batch'){cancelled=true;render();return}if(!busy){const k=actionKey();if(k==='export'||k==='import')$(k).click();else review()}};
 $('cancel').onclick=()=>$('confirm').close();
 $('clear').onclick=()=>{if(page==='home')selected().clear();else for(const r of activeRows())selected().delete(r.id);table()};
 for(const view of ['home','restore','history'])$(view).onclick=()=>navigate(view);

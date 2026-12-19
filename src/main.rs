@@ -1,12 +1,78 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 mod versions;
 use appshelf::{Inventory, Manifest, Options, Result};
-use std::sync::Mutex;
+use std::sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc, Mutex,
+};
+use tauri::{Manager, WebviewWindow};
+
+enum Work {
+    Scan { id: u64, cancel: Arc<AtomicBool> },
+    Restore,
+}
 
 #[derive(Default)]
 struct Session {
     installed: Option<Manifest>,
     plan: Option<Manifest>,
+    work: Option<Work>,
+    closing: bool,
+    cancelled_scan: Option<u64>,
+}
+
+impl Session {
+    fn begin(&mut self, work: Work) -> Result<()> {
+        if self.closing {
+            return Err("closing");
+        }
+        if self.work.is_some() {
+            return Err("inProgress");
+        }
+        if let Work::Scan { id, .. } = &work {
+            if self.cancelled_scan.take() == Some(*id) {
+                return Err("scanCancelled");
+            }
+        }
+        self.work = Some(work);
+        Ok(())
+    }
+    fn cancel(&mut self, id: u64) {
+        match &self.work {
+            Some(Work::Scan { id: active, cancel }) if *active == id => {
+                cancel.store(true, Ordering::Release)
+            }
+            // IPC can deliver cancellation before the async scan is scheduled.
+            None => self.cancelled_scan = Some(id),
+            _ => (),
+        }
+    }
+    fn request_close(&mut self) -> bool {
+        self.closing = true;
+        if let Some(Work::Scan { cancel, .. }) = &self.work {
+            cancel.store(true, Ordering::Release);
+        }
+        self.work.is_some()
+    }
+    fn finish(&mut self) -> bool {
+        self.work = None;
+        self.closing
+    }
+}
+
+fn close_after_work(window: WebviewWindow, show_result: bool) {
+    // Keep the last result visible briefly. No polling or persistent background worker.
+    std::thread::spawn(move || {
+        if show_result {
+            std::thread::sleep(std::time::Duration::from_secs(2));
+        }
+        if window.close().is_err() {
+            if let Ok(mut s) = window.state::<Mutex<Session>>().lock() {
+                s.closing = false;
+            }
+            let _ = window.eval("window.dispatchEvent(new Event('appshelf-close-failed'))");
+        }
+    });
 }
 
 async fn background<T: Send + 'static>(
@@ -17,10 +83,40 @@ async fn background<T: Send + 'static>(
         .map_err(|_| "failed")?
 }
 #[tauri::command]
-async fn scan(session: tauri::State<'_, Mutex<Session>>) -> Result<Inventory> {
-    let result = background(appshelf::inventory).await?;
-    session.lock().map_err(|_| "failed")?.installed = Some(result.manifest.clone());
-    Ok(result)
+async fn scan(
+    id: u64,
+    window: WebviewWindow,
+    session: tauri::State<'_, Mutex<Session>>,
+) -> Result<Inventory> {
+    let cancel = Arc::new(AtomicBool::new(false));
+    session.lock().map_err(|_| "failed")?.begin(Work::Scan {
+        id,
+        cancel: cancel.clone(),
+    })?;
+    let flag = cancel.clone();
+    let mut result = background(move || appshelf::inventory_with_cancel(&flag)).await;
+    let close = {
+        let mut s = session.lock().map_err(|_| "failed")?;
+        if cancel.load(Ordering::Acquire) && !matches!(result, Err("scanCleanup")) {
+            result = Err("scanCancelled");
+        }
+        match &result {
+            Ok(value) => s.installed = Some(value.manifest.clone()),
+            Err("scanCancelled") => (),
+            Err(_) => s.installed = None,
+        }
+        s.finish()
+    };
+    if close {
+        close_after_work(window, matches!(result, Err("scanCleanup")));
+    }
+    result
+}
+
+#[tauri::command]
+fn cancel_scan(id: u64, session: tauri::State<'_, Mutex<Session>>) -> Result<()> {
+    session.lock().map_err(|_| "failed")?.cancel(id);
+    Ok(())
 }
 #[tauri::command]
 async fn save(manifest: Manifest) -> Result<bool> {
@@ -56,9 +152,13 @@ async fn load(session: tauri::State<'_, Mutex<Session>>) -> Result<Option<Manife
     Ok(m)
 }
 #[tauri::command]
-async fn install(id: String, session: tauri::State<'_, Mutex<Session>>) -> Result<i64> {
+async fn install(
+    id: String,
+    window: WebviewWindow,
+    session: tauri::State<'_, Mutex<Session>>,
+) -> Result<i64> {
     {
-        let s = session.lock().map_err(|_| "failed")?;
+        let mut s = session.lock().map_err(|_| "failed")?;
         if !s
             .plan
             .as_ref()
@@ -75,28 +175,36 @@ async fn install(id: String, session: tauri::State<'_, Mutex<Session>>) -> Resul
         {
             return Err("already");
         }
+        s.begin(Work::Restore)?;
     }
     let pkg = id.clone();
-    let code = background(move || appshelf::install_one(&pkg)).await?;
-    if code == 0 {
+    let code = background(move || appshelf::install_one(&pkg)).await;
+    let close = {
         let mut s = session.lock().map_err(|_| "failed")?;
-        if let Some(m) = &mut s.installed {
-            m.packages.push(appshelf::Package {
-                id,
-                version: String::new(),
-            });
+        if code == Ok(0) {
+            if let Some(m) = &mut s.installed {
+                m.packages.push(appshelf::Package {
+                    id,
+                    version: String::new(),
+                });
+            }
         }
+        s.finish()
+    };
+    if close {
+        close_after_work(window, true);
     }
-    Ok(code)
+    code
 }
 #[tauri::command]
 async fn preferences(
     app: String,
     updates: Options,
+    window: WebviewWindow,
     session: tauri::State<'_, Mutex<Session>>,
 ) -> Result<()> {
     {
-        let s = session.lock().map_err(|_| "failed")?;
+        let mut s = session.lock().map_err(|_| "failed")?;
         let plan = s.plan.as_ref().ok_or("invalid")?;
         if updates
             .iter()
@@ -104,12 +212,32 @@ async fn preferences(
         {
             return Err("invalid");
         }
+        s.begin(Work::Restore)?;
     }
-    background(move || appshelf::apply(&app, &updates)).await
+    let result = background(move || appshelf::apply(&app, &updates)).await;
+    if session.lock().map_err(|_| "failed")?.finish() {
+        close_after_work(window, true);
+    }
+    result
 }
 fn main() {
     tauri::Builder::default()
         .manage(Mutex::new(Session::default()))
+        .on_window_event(|window, event| {
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                let state = window.state::<Mutex<Session>>();
+                let pending = state
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .request_close();
+                if pending {
+                    api.prevent_close();
+                    if let Some(view) = window.get_webview_window(window.label()) {
+                        let _ = view.eval("window.dispatchEvent(new Event('appshelf-closing'))");
+                    }
+                }
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             versions::portable_list,
             versions::portable_check,
@@ -117,6 +245,7 @@ fn main() {
             versions::release_info,
             versions::release_task,
             scan,
+            cancel_scan,
             save,
             load,
             install,
@@ -124,4 +253,44 @@ fn main() {
         ])
         .run(tauri::generate_context!())
         .expect("AppShelf failed to start / 软件管家启动失败");
+}
+
+#[cfg(test)]
+mod lifecycle {
+    use super::*;
+
+    #[test]
+    fn pending_close_blocks_the_next_item() {
+        let mut s = Session::default();
+        s.begin(Work::Restore).unwrap();
+        assert_eq!(s.begin(Work::Restore), Err("inProgress"));
+        assert!(s.request_close());
+        assert!(s.request_close());
+        assert!(s.finish());
+        assert_eq!(s.begin(Work::Restore), Err("closing"));
+        assert!(!s.request_close());
+    }
+
+    #[test]
+    fn scan_cancellation_is_scoped() {
+        let mut s = Session::default();
+        let flag = Arc::new(AtomicBool::new(false));
+        let request = |id| Work::Scan {
+            id,
+            cancel: flag.clone(),
+        };
+        s.cancel(1);
+        assert_eq!(s.begin(request(1)), Err("scanCancelled"));
+        s.begin(request(2)).unwrap();
+        s.cancel(1);
+        assert!(!flag.load(Ordering::Acquire));
+        s.cancel(2);
+        assert!(flag.load(Ordering::Acquire));
+        assert!(!s.finish());
+        flag.store(false, Ordering::Release);
+        s.begin(request(3)).unwrap();
+        assert!(s.request_close());
+        assert!(flag.load(Ordering::Acquire));
+        assert!(s.finish());
+    }
 }

@@ -1,12 +1,16 @@
 use serde::{Deserialize, Serialize};
 use std::{
-    collections::{BTreeMap, HashSet},
+    collections::{BTreeMap, HashMap},
     fs::{self, OpenOptions},
-    io::{Read, Write},
+    io::Write,
     path::{Path, PathBuf},
     process::{Command, Stdio},
-    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+    sync::atomic::AtomicBool,
+    time::{SystemTime, UNIX_EPOCH},
 };
+
+#[cfg(windows)]
+mod scan;
 
 pub type Result<T> = std::result::Result<T, &'static str>;
 pub type Options = BTreeMap<String, bool>;
@@ -44,13 +48,39 @@ pub struct Manifest {
     pub packages: Vec<Package>,
     #[serde(default)]
     pub manual: Vec<String>,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "read_preferences")]
     pub preferences: Options,
+}
+// Keep duplicate preference keys from being silently overwritten by the map.
+fn read_preferences<'de, D: serde::Deserializer<'de>>(
+    d: D,
+) -> std::result::Result<Options, D::Error> {
+    struct Unique;
+    impl<'de> serde::de::Visitor<'de> for Unique {
+        type Value = Options;
+        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("unique settings / 不重复的偏好")
+        }
+        fn visit_map<M: serde::de::MapAccess<'de>>(
+            self,
+            mut map: M,
+        ) -> std::result::Result<Options, M::Error> {
+            let mut values = Options::new();
+            while let Some((key, value)) = map.next_entry()? {
+                if values.insert(key, value).is_some() {
+                    return Err(serde::de::Error::custom("duplicate setting / 重复偏好"));
+                }
+            }
+            Ok(values)
+        }
+    }
+    d.deserialize_map(Unique)
 }
 #[derive(Serialize, Debug)]
 pub struct Inventory {
     pub manifest: Manifest,
     pub issues: Vec<String>,
+    pub multiple: Vec<String>,
 }
 fn valid_text(s: &str, n: usize) -> bool {
     s.len() <= n
@@ -80,15 +110,9 @@ fn valid_key(key: &str) -> bool {
 }
 impl Manifest {
     pub fn check(&self) -> Result<()> {
-        let mut seen = HashSet::new();
         if self.format != "appshelf/1"
             || self.packages.len() > 3000
             || self.manual.len() > 3000
-            || self.packages.iter().any(|p| {
-                !valid_id(&p.id)
-                    || !valid_text(&p.version, 120)
-                    || !seen.insert(p.id.to_ascii_lowercase())
-            })
             || self
                 .manual
                 .iter()
@@ -97,39 +121,113 @@ impl Manifest {
         {
             return Err("invalid");
         }
-        Ok(())
-    }
-}
-fn parse_export(data: &str) -> Result<Manifest> {
-    let val: serde_json::Value =
-        serde_json::from_str(data.trim_start_matches('\u{feff}')).map_err(|_| "invalid")?;
-    let sources = val
-        .get("Sources")
-        .and_then(|s| s.as_array())
-        .ok_or("invalid")?;
-    let mut m = Manifest {
-        format: "appshelf/1".into(),
-        ..Default::default()
-    };
-    let mut seen = HashSet::new();
-    for source in sources {
-        let name = source["SourceDetails"]["Name"].as_str().unwrap_or_default();
-        if !name.eq_ignore_ascii_case("winget") {
-            return Err("source");
-        }
-        for pkg in source["Packages"].as_array().ok_or("invalid")? {
-            let id = pkg["PackageIdentifier"].as_str().ok_or("invalid")?;
-            if seen.insert(id.to_lowercase()) {
-                m.packages.push(Package {
-                    id: id.into(),
-                    version: pkg["Version"].as_str().unwrap_or("").into(),
+        let mut seen = HashMap::new();
+        for package in &self.packages {
+            package.check()?;
+            if let Some(previous) = seen.insert(package.id.to_ascii_lowercase(), &package.version) {
+                return Err(if previous == &package.version {
+                    "invalid"
+                } else {
+                    "versionConflict"
                 });
             }
         }
+        Ok(())
     }
-    m.packages.sort_by_key(|p| p.id.to_lowercase());
-    m.check()?;
-    Ok(m)
+}
+impl Package {
+    fn check(&self) -> Result<()> {
+        if !valid_id(&self.id) || !valid_text(&self.version, 120) {
+            return Err("invalid");
+        }
+        Ok(())
+    }
+}
+
+// Typed fields also reject duplicate JSON identifiers and versions. Allow
+// unrelated WinGet metadata, but never reinterpret an AppShelf plan as WinGet.
+#[derive(Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct Export {
+    sources: Vec<Source>,
+    #[serde(flatten)]
+    metadata: BTreeMap<String, serde::de::IgnoredAny>,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct Source {
+    source_details: SourceDetails,
+    packages: Vec<ExportPackage>,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct SourceDetails {
+    name: String,
+}
+#[derive(Deserialize)]
+#[serde(rename_all = "PascalCase")]
+struct ExportPackage {
+    package_identifier: String,
+    #[serde(default)]
+    version: String,
+}
+
+fn parse_export(data: &str) -> Result<Manifest> {
+    let (manifest, multiple) = parse_inventory(data)?;
+    if !multiple.is_empty() {
+        return Err("versionConflict");
+    }
+    Ok(manifest)
+}
+
+fn parse_inventory(data: &str) -> Result<(Manifest, Vec<String>)> {
+    let export: Export =
+        serde_json::from_str(data.trim_start_matches('\u{feff}')).map_err(|_| "invalid")?;
+    if ["format", "packages", "preferences", "manual"]
+        .iter()
+        .any(|k| export.metadata.contains_key(*k))
+    {
+        return Err("invalid");
+    }
+    let mut unique: BTreeMap<String, (Package, bool)> = BTreeMap::new();
+    for source in export.sources {
+        if !source.source_details.name.eq_ignore_ascii_case("winget") {
+            return Err("source");
+        }
+        for entry in source.packages {
+            let p = Package {
+                id: entry.package_identifier,
+                version: entry.version,
+            };
+            p.check()?;
+            let key = p.id.to_ascii_lowercase();
+            if let Some((old, multiple)) = unique.get_mut(&key) {
+                if old.version != p.version {
+                    // Local side-by-side installations are already present. Keep
+                    // the ID for skip checks without choosing an arbitrary version.
+                    old.version.clear();
+                    *multiple = true;
+                }
+            } else {
+                if unique.len() >= 3000 {
+                    return Err("invalid");
+                }
+                unique.insert(key, (p, false));
+            }
+        }
+    }
+    let mut manifest = Manifest {
+        format: "appshelf/1".into(),
+        ..Default::default()
+    };
+    let mut multiple = Vec::new();
+    for (key, (p, conflict)) in unique {
+        if conflict {
+            multiple.push(key);
+        }
+        manifest.packages.push(p);
+    }
+    Ok((manifest, multiple))
 }
 pub fn import_file(path: &Path) -> Result<Manifest> {
     let data = read_text(path)?;
@@ -324,6 +422,7 @@ pub fn winget() -> Result<PathBuf> {
     }
     Ok(p)
 }
+#[cfg(any(windows, test))]
 fn manual_names(text: &str) -> Vec<String> {
     let mut names = Vec::new();
     for l in text.lines() {
@@ -347,47 +446,22 @@ fn manual_names(text: &str) -> Vec<String> {
     names
 }
 pub fn inventory() -> Result<Inventory> {
-    let tmp = std::env::temp_dir().join(format!("appshelf-{}.json", unique()));
-    let mut proc = hidden(&winget()?);
-    proc.args([
-        "export",
-        "--source",
-        "winget",
-        "--include-versions",
-        "--disable-interactivity",
-        "--output",
-    ])
-    .arg(&tmp)
-    .stdout(Stdio::piped())
-    .stdin(Stdio::null())
-    .stderr(Stdio::null());
-    let mut child = proc.spawn().map_err(|_| "noWinget")?;
-    let pipe = child.stdout.take().ok_or("scanFailed")?;
-    let log = std::thread::spawn(move || {
-        let mut b = Vec::new();
-        let _ = pipe.take(MAX).read_to_end(&mut b);
-        b
-    });
-    let start = Instant::now();
-    let result = (|| {
-        loop {
-            if let Some(s) = child.try_wait().map_err(|_| "scanFailed")? {
-                if !s.success() {
-                    return Err("scanFailed");
-                }
-                break;
-            }
-            if start.elapsed() > Duration::from_secs(100) {
-                let _ = child.kill();
-                let _ = child.wait();
-                return Err("timeout");
-            }
-            std::thread::sleep(Duration::from_millis(100));
-        }
-        let mut manifest = parse_export(&read_text(&tmp)?)?;
-        manifest.manual = manual_names(&String::from_utf8_lossy(&log.join().unwrap_or_default()));
+    inventory_with_cancel(&AtomicBool::new(false))
+}
+pub fn inventory_with_cancel(cancel: &AtomicBool) -> Result<Inventory> {
+    #[cfg(not(windows))]
+    {
+        let _ = cancel;
+        Err("noWinget")
+    }
+    #[cfg(windows)]
+    {
+        let (mut manifest, multiple) = scan::export(cancel)?;
         let mut issues = vec![];
         for app in ["ShareX", "Everything"] {
+            if cancel.load(std::sync::atomic::Ordering::Acquire) {
+                return Err("scanCancelled");
+            }
             if let Ok(p) = config_file(app) {
                 if p.exists() {
                     match read_text(&p).and_then(|s| values(app, &s)) {
@@ -397,10 +471,12 @@ pub fn inventory() -> Result<Inventory> {
                 }
             }
         }
-        Ok(Inventory { manifest, issues })
-    })();
-    let _ = fs::remove_file(tmp);
-    result
+        Ok(Inventory {
+            manifest,
+            issues,
+            multiple,
+        })
+    }
 }
 fn install_args(id: &str) -> Result<Vec<&str>> {
     if !valid_id(id) {
@@ -462,6 +538,47 @@ mod tests {
             r#"{"Sources":[{"SourceDetails":{"Name":"alternate"},"Packages":[]}]}"#
         )
         .is_err())
+    }
+    #[test]
+    fn conflicting_manifests() {
+        for (a, b) in [("1", "2"), ("2", "1"), ("", "1")] {
+            let data = serde_json::json!({"Sources":[{"SourceDetails":{"Name":"winget"},"Packages":[{"PackageIdentifier":"Faux.Tool","Version":a},{"PackageIdentifier":"faux.TOOL","Version":b}]}]});
+            assert_eq!(parse_export(&data.to_string()), Err("versionConflict"));
+            let m = Manifest {
+                format: "appshelf/1".into(),
+                packages: vec![
+                    Package {
+                        id: "Faux.Tool".into(),
+                        version: a.into(),
+                    },
+                    Package {
+                        id: "faux.TOOL".into(),
+                        version: b.into(),
+                    },
+                ],
+                ..Default::default()
+            };
+            assert_eq!(m.check(), Err("versionConflict"));
+        }
+        let bad = r#"{"Sources":[{"SourceDetails":{"Name":"winget"},"Packages":[{"PackageIdentifier":"A.Tool","Version":"2"},{"PackageIdentifier":"a.Tool","Version":"bad\n"}]}]}"#;
+        assert_eq!(parse_export(bad), Err("invalid"));
+        assert_eq!(
+            parse_export(r#"{"Sources":[],"format":"appshelf/1","packages":[]}"#),
+            Err("invalid")
+        );
+        assert!(serde_json::from_str::<Manifest>(r#"{"format":"appshelf/1","packages":[],"preferences":{"ShareX.ShowTray":false,"ShareX.ShowTray":true}}"#).is_err());
+    }
+    #[test]
+    fn multiple_installed_versions_are_still_installed() {
+        let data = r#"{"CreationDate":"example","Sources":[{"SourceDetails":{"Name":"winget","Identifier":"winget"},"Packages":[{"PackageIdentifier":"Tool.A","Version":"1"},{"PackageIdentifier":"tool.a","Version":"2"},{"PackageIdentifier":"Tool.B","Version":"3"}]}]}"#;
+        let (m, multiple) = parse_inventory(data).unwrap();
+        assert_eq!(multiple, vec!["tool.a"]);
+        assert_eq!(m.packages.len(), 2);
+        assert_eq!(m.packages[0].version, "");
+        assert_eq!(m.packages[1].version, "3");
+        assert_eq!(parse_export(data), Err("versionConflict"));
+        let duplicate = r#"{"Sources":[{"SourceDetails":{"Name":"winget"},"Packages":[{"PackageIdentifier":"Tool.A","Version":"1","Version":"2"}]}]}"#;
+        assert_eq!(parse_export(duplicate), Err("invalid"));
     }
     #[test]
     fn untrusted() {

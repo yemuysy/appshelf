@@ -1,5 +1,5 @@
 {
-  "productName":"AppShelf","version":"0.2.2","identifier":"io.github.yemuysy.appshelf",
+  "productName":"AppShelf","version":"0.2.3","identifier":"io.github.yemuysy.appshelf",
   "build":{"frontendDist":"ui"},
   "app":{"windows":[{"title":"AppShelf","width":1130,"height":752,"minWidth":880,"minHeight":590,"center":true}],
     "security":{"csp":"default-src 'self'; img-src 'self' data:; script-src 'self'; style-src 'self'; connect-src ipc: http://ipc.localhost"},
