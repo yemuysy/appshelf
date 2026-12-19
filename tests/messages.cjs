@@ -13,3 +13,5 @@ for(const m of (src('index.html')+src('app.js')).matchAll(/(?:data-t="|[^\w]t\('
     assert.ok(messages[m[1]],m[1]);
 }
 console.log(Object.keys(messages).length,'EN + zh-CN');
+
+for(const key of ['noLocation','staleList','cannotCompare','checkInfo','possibleLeftover','stillListed','uncertain','dismissCheck','dismissResult'])assert.ok(messages[key],key);

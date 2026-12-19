@@ -129,14 +129,21 @@ const APPS: &[(&str, &str)] = &[
     ("QuickFind", "yemuysy/quickfind"),
     ("AutoFlow", "yemuysy/autoflow"),
 ];
+// Inventory only. resolve() accepts the APPS list above, never these entries.
+const INVENTORY_ONLY: &[(&str, &str)] = &[
+    ("SnapKit", "yemuysy/snapkit"),
+    ("DiskMap", "yemuysy/diskmap"),
+    ("ApiDesk", "yemuysy/apidesk"),
+];
 fn targets() -> Result<Vec<Value>, ()> {
     let exe = std::env::current_exe().map_err(|_| ())?;
     targets_for(&exe)
 }
-fn targets_for(exe: &std::path::Path) -> Result<Vec<Value>, ()> {
+fn available_paths(exe: &std::path::Path) -> Result<Vec<Value>, ()> {
     let base = exe.parent().and_then(std::path::Path::parent).ok_or(())?;
     let mut paths = vec![];
-    for (name, _) in APPS {
+    for (name, _) in APPS.iter().chain(INVENTORY_ONLY) {
+        let read_only = INVENTORY_ONLY.iter().any(|(app, _)| app == name);
         let mut dirs = vec![base.join(name)];
         if *name == "DevPanel" {
             dirs.push(base.join(name).join("Preview"))
@@ -146,6 +153,16 @@ fn targets_for(exe: &std::path::Path) -> Result<Vec<Value>, ()> {
         }
         for dir in dirs {
             let file = dir.join(format!("{name}.exe"));
+            #[cfg(windows)]
+            if read_only {
+                use std::os::windows::fs::MetadataExt;
+                if [&dir, &file].iter().any(|p| {
+                    !p.symlink_metadata()
+                        .is_ok_and(|m| m.file_attributes() & 0x400 == 0)
+                }) {
+                    continue;
+                }
+            }
             if file.is_file()
                 && file.canonicalize().ok().is_some_and(|v| {
                     v.to_string_lossy()
@@ -153,10 +170,14 @@ fn targets_for(exe: &std::path::Path) -> Result<Vec<Value>, ()> {
                         .eq_ignore_ascii_case(&file.to_string_lossy())
                 })
             {
-                paths.push(json!({"name":name,"path":file}))
+                paths.push(json!({"name":name,"path":file,"readOnly":read_only}))
             }
         }
     }
+    Ok(paths)
+}
+fn targets_for(exe: &std::path::Path) -> Result<Vec<Value>, ()> {
+    let mut paths = available_paths(exe)?;
     if paths.is_empty() {
         return Ok(paths);
     }
@@ -190,7 +211,11 @@ fn targets_for(exe: &std::path::Path) -> Result<Vec<Value>, ()> {
     }
     for (p, v) in paths.iter_mut().zip(values) {
         p["version"] = v["version"].clone();
-        p["rollback"] = v["rollback"].clone();
+        p["rollback"] = if p["readOnly"] == true {
+            Value::Bool(false)
+        } else {
+            v["rollback"].clone()
+        };
     }
     Ok(paths)
 }
@@ -201,10 +226,16 @@ pub async fn portable_list() -> Result<Vec<Value>, ()> {
         .map_err(|_| ())?
 }
 fn resolve(path: &str, version: &str) -> Result<(&'static str, &'static str), ()> {
-    let list = targets()?;
+    resolve_for(&targets()?, path, version)
+}
+fn resolve_for(
+    list: &[Value],
+    path: &str,
+    version: &str,
+) -> Result<(&'static str, &'static str), ()> {
     let target = list
         .iter()
-        .find(|p| p["path"] == path && p["version"] == version)
+        .find(|p| p["readOnly"] == false && p["path"] == path && p["version"] == version)
         .ok_or(())?;
     APPS.iter()
         .copied()
@@ -245,15 +276,72 @@ mod tests {
     use super::*;
 
     #[test]
+    fn inventory_entries_require_sibling_files_and_have_no_update_rights() {
+        use std::{
+            env, fs,
+            time::{SystemTime, UNIX_EPOCH},
+        };
+        let base = env::temp_dir().join(format!(
+            "appshelf-readonly-{}-{}",
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let app = base.join("AppShelf").join("AppShelf.exe");
+        fs::create_dir(&base).unwrap();
+        assert!(available_paths(&app).unwrap().is_empty());
+        for (index, &(name, _)) in INVENTORY_ONLY.iter().enumerate() {
+            let dir = base.join(name);
+            let file = dir.join(format!("{name}.exe"));
+            fs::create_dir(&dir).unwrap();
+            assert_eq!(available_paths(&app).unwrap().len(), index);
+            fs::write(&file, b"synthetic").unwrap();
+            let mut rows = available_paths(&app).unwrap();
+            assert_eq!(rows.len(), index + 1);
+            assert_eq!(rows[index]["name"], name);
+            assert_eq!(rows[index]["readOnly"], true);
+            rows[index]["version"] = json!("0.1.0");
+            let path = file.to_str().unwrap();
+            assert!(resolve_for(&rows, path, "0.1.0").is_err());
+            rows[index]["readOnly"] = json!(false);
+            assert!(resolve_for(&rows, path, "0.1.0").is_err());
+        }
+        for &(name, _) in INVENTORY_ONLY {
+            let dir = base.join(name);
+            fs::remove_file(dir.join(format!("{name}.exe"))).unwrap();
+            fs::remove_dir(dir).unwrap();
+        }
+        fs::remove_dir(base).unwrap();
+    }
+
+    #[test]
+    fn managed_entries_still_require_a_matching_version_and_path() {
+        for &(name, repo) in APPS {
+            let path = format!("D:/Apps/{name}/{name}.exe");
+            let rows = [json!({"name": name, "path": path, "readOnly": false, "version": "0.2.5"})];
+            assert_eq!(resolve_for(&rows, &path, "0.2.5"), Ok((name, repo)));
+            assert!(resolve_for(&rows, &path, "0.2.4").is_err());
+            assert!(resolve_for(&rows, "another.exe", "0.2.5").is_err());
+        }
+    }
+
+    #[test]
     fn catalog_only_contains_active_apps() {
         let mut names = std::collections::BTreeSet::new();
         let mut repos = std::collections::BTreeSet::new();
-        for &(app, repo) in APPS {
+        for &(app, repo) in APPS.iter().chain(INVENTORY_ONLY) {
             assert!(names.insert(app));
             assert!(repos.insert(repo));
             assert!(repo.starts_with("yemuysy/"));
         }
         assert_eq!(APPS.len(), 8);
+        assert_eq!(INVENTORY_ONLY.len(), 3);
+        assert!(["SnapKit", "DiskMap", "ApiDesk"]
+            .iter()
+            .all(|&app| INVENTORY_ONLY.iter().any(|(name, _)| *name == app)));
+        assert!(!names.contains("CodePinyin"));
         assert!(APPS.contains(&("QuickFind", "yemuysy/quickfind")));
         assert!(names.contains("DocNest"));
         assert!(!names.contains("ModelHub"));
@@ -270,7 +358,19 @@ mod tests {
         assert!(!list.is_empty());
         for item in &list {
             assert!(item["version"].as_str().and_then(parts).is_some());
-            println!("{} {} {}", item["name"], item["version"], item["rollback"]);
+            let name = item["name"].as_str().unwrap();
+            let version = item["version"].as_str().unwrap();
+            let path = item["path"].as_str().unwrap();
+            let managed = APPS.iter().any(|(app, _)| *app == name);
+            assert_eq!(item["readOnly"], !managed);
+            assert_eq!(resolve_for(&list, path, version).is_ok(), managed);
+            if !managed {
+                assert_eq!(item["rollback"], false);
+            }
+            println!(
+                "{name} {version} readOnly={} rollback={}",
+                item["readOnly"], item["rollback"]
+            );
         }
     }
 }

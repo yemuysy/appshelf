@@ -39,6 +39,10 @@
   <article>
     <div class="toolbar"><div id="tabs"></div><label class="search"><i data-icon="search"></i><input id="search" type="search" autocomplete="off"></label></div>
     <p id="help"></p>
+    <div id="comparison" hidden>
+      <div role="status" tabindex="0"><span id="compareText"></span><code id="comparePath" dir="ltr" hidden></code></div>
+      <button id="dismissCheck"></button>
+    </div>
     <div id="scroll">
       <table><thead><tr id="cols"></tr></thead><tbody id="rows"></tbody></table>
       <div id="empty" hidden><i data-icon="books"></i><h2></h2><p></p></div>
@@ -57,8 +61,25 @@
       <div id="prefLinks"></div>
     </div>
     <p id="prefAlert" role="alert"></p>
-    <div class="settingsEnd"><span class="version">AppShelf 0.2.4</span><button id="finishPrefs" class="primary" data-t="finishPrefs"></button></div>
+    <div class="settingsEnd"><span class="version">AppShelf 0.2.5</span><button id="finishPrefs" class="primary" data-t="finishPrefs"></button></div>
   </form>
+</dialog>
+<dialog id="details" aria-labelledby="detailsTitle">
+  <h2 id="detailsTitle" data-t="appDetails"></h2>
+  <strong id="appName"></strong>
+  <p data-t="installPath"></p>
+  <code id="appPath" dir="ltr" tabindex="0"></code>
+  <p id="locationState" role="status"></p>
+  <div class="locationActions">
+    <button id="copyPath" class="plain" data-t="copyPath"></button>
+    <button id="checkOnce" class="plain" data-t="checkOnce"></button>
+  </div>
+  <p id="compareInfo"></p>
+  <p data-t="uninstallHint"></p>
+  <div class="locationActions">
+    <button id="openWindowsApps" class="plain" data-t="windowsApps"></button>
+    <button id="closeDetails" class="primary" data-t="closeDetails" autofocus></button>
+  </div>
 </dialog>
 <dialog id="confirm">
   <h2 id="prompt"></h2><p id="warning"></p>
@@ -67,7 +88,7 @@
 </dialog>
 <dialog id="suite" aria-labelledby="suiteTitle">
 <h2 id="suiteTitle" data-t="portable"></h2><p data-t="suiteHelp"></p>
-<div id="versions"></div><div id="suiteNote" role="status"></div>
+<div id="versions" tabindex="0" role="region" aria-labelledby="suiteTitle"></div><div id="suiteNote" role="status"></div>
 <div class="actions"><button id="scanSuite" class="plain" data-t="refreshLocal"></button><button id="suiteClose" class="primary" data-t="suiteClose"></button></div>
 </dialog>
 </body></html>

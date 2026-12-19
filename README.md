@@ -22,6 +22,16 @@ Choose **Match with WinGet** for reinstallable packages and preferences. During 
 
 App interface shown with sample data.
 
+## Review a Windows uninstall entry · 0.2.5
+
+![Check an install location before uninstalling, with sample data](docs/screenshots/en/location.png)
+
+In **My software → Details**, inspect or explicitly copy a verified install folder. **Open Windows Installed apps** opens the system page. Check the name and version there. AppShelf never runs an uninstall command from the registry.
+
+For a one-time comparison, choose **Compare on next refresh** before uninstalling. Return to AppShelf and refresh. Only the selected entry is tracked during this session. Cancel before refreshing, dismiss the result or close the app to forget the check. Inventory locations are kept in memory and excluded from exports. Copying a path sends it to the system clipboard.
+
+This conservative check supports ordinary directories under Program Files, Program Files (x86), Apps or soft on a fixed local volume. Links, ambiguous entries, incomplete lists, unsupported values and shared paths can prevent a result. The folder name must match the displayed app name to compare. A possible leftover only means the entry disappeared while the same folder remained. It could contain user data or be used elsewhere. AppShelf never deletes it.
+
 ## Review installed and missing packages
 
 ![Review installed and missing packages](docs/screenshots/en/detail.png)
@@ -55,7 +65,9 @@ Lists show up to 100 rows per page. Search and sorting cover the full tab. The h
 
 <!-- /gallery -->
 
-**Portable apps** reads file versions of the eight active suite programs in sibling folders, including DevPanel/Preview. Check one entry at a time on GitHub. If multiple copies appear, confirm the path. Restore uses a previous executable saved by the portable updater. These entries stay separate from WinGet exports.
+**Portable apps** recognizes 11 products in sibling folders. The original eight support individual checks on GitHub, updates and rollback when a previous executable is available. AppShelf also checks the legacy DevPanel/Preview folder. If multiple copies appear, confirm the path before continuing.
+
+Starting with 0.2.5, SnapKit, DiskMap and ApiDesk are **View only**. Each appears only when the matching sibling file exists at SnapKit/SnapKit.exe, DiskMap/DiskMap.exe or ApiDesk/ApiDesk.exe. AppShelf reads its version without launching it. File presence does not prove authenticity. These three entries cannot check for updates, install or roll back through AppShelf. Portable entries stay separate from WinGet exports.
 
 ## Using AppShelf
 

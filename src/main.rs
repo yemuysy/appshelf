@@ -89,9 +89,57 @@ async fn background<T: Send + 'static>(
         .map_err(|_| "failed")?
 }
 #[tauri::command]
-async fn local_inventory() -> Result<appshelf::LocalInventory> {
+async fn local_inventory(
+    reviews: tauri::State<'_, appshelf::review::Reviews>,
+) -> Result<appshelf::review::LocalReport> {
     // Never write registry results into Session::installed.
-    background(appshelf::local_inventory).await
+    let state = reviews.inner().clone();
+    background(move || state.refresh()).await
+}
+#[tauri::command]
+async fn location(
+    batch: u32,
+    name: String,
+    version: String,
+    watch: bool,
+    reviews: tauri::State<'_, appshelf::review::Reviews>,
+) -> Result<appshelf::review::Details> {
+    let state = reviews.inner().clone();
+    background(move || state.details(batch, name, version, watch)).await
+}
+#[tauri::command]
+fn forget_location(reviews: tauri::State<'_, appshelf::review::Reviews>) -> Result<()> {
+    reviews.forget()
+}
+#[tauri::command]
+async fn installed_apps(window: WebviewWindow) -> Result<()> {
+    if window.label() != "main" {
+        return Err("openSettingsError");
+    }
+    #[cfg(windows)]
+    return background(|| {
+        use std::ptr::{null, null_mut};
+        use windows_sys::{core::w, Win32::UI::Shell::ShellExecuteW};
+        // SAFETY: The only handoff is a constant system URI. No user arguments.
+        let code = unsafe {
+            ShellExecuteW(
+                null_mut(),
+                w!("open"),
+                w!("ms-settings:appsfeatures"),
+                null(),
+                null(),
+                1,
+            )
+        };
+        if code as isize > 32 {
+            Ok(())
+        } else {
+            Err("openSettingsError")
+        }
+    })
+    .await;
+    #[cfg(not(windows))]
+    Err("openSettingsError")
 }
 
 #[tauri::command]
@@ -233,6 +281,7 @@ async fn preferences(
 fn main() {
     tauri::Builder::default()
         .manage(Mutex::new(Session::default()))
+        .manage(appshelf::review::Reviews::default())
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 let state = window.state::<Mutex<Session>>();
@@ -255,6 +304,9 @@ fn main() {
             versions::release_info,
             versions::release_task,
             local_inventory,
+            location,
+            forget_location,
+            installed_apps,
             scan,
             cancel_scan,
             save,

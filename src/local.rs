@@ -31,6 +31,8 @@ mod collect {
     #[derive(Default)]
     pub(super) struct Entries {
         unique: BTreeMap<(String, String), LocalItem>,
+        #[cfg(windows)]
+        pub(super) book: crate::review::Book,
         pub(super) partial: bool,
         pub(super) truncated: bool,
     }
@@ -126,6 +128,9 @@ mod registry {
         }
         // Only fixed value names are read. REG_EXPAND_SZ is never expanded.
         fn value(&self, name: PCWSTR, flag: bool) -> Result<String, Issue> {
+            self.read_value(name, flag, false)
+        }
+        fn read_value(&self, name: PCWSTR, flag: bool, plain: bool) -> Result<String, Issue> {
             let mut buf = [0u16; 512];
             let mut bytes = std::mem::size_of_val(&buf) as u32;
             let mut kind = 0;
@@ -146,9 +151,14 @@ mod registry {
                     REG_DWORD if flag && bytes == 4 => {
                         Ok(if buf[0] != 0 || buf[1] != 0 { "1" } else { "0" }.into())
                     }
-                    REG_SZ | REG_EXPAND_SZ if bytes.is_multiple_of(2) => {
+                    REG_SZ | REG_EXPAND_SZ
+                        if (!plain || kind == REG_SZ) && bytes.is_multiple_of(2) =>
+                    {
                         let units = &buf[..(bytes as usize) / 2];
                         let end = units.iter().position(|v| *v == 0).unwrap_or(units.len());
+                        if units[end..].iter().any(|&unit| unit != 0) {
+                            return Err(Issue::Partial);
+                        }
                         String::from_utf16(&units[..end]).map_err(|_| Issue::Partial)
                     }
                     _ => Err(Issue::Partial),
@@ -156,18 +166,29 @@ mod registry {
                 _ => Err(Issue::Partial),
             }
         }
-        fn collect(&self, entries: &mut Entries) -> Result<bool, Issue> {
+        fn collect(&self, entries: &mut Entries, source: String) -> Result<bool, Issue> {
             let name = self.value(w!("DisplayName"), false)?;
-            if name.trim().is_empty()
+            let excluded = name.trim().is_empty()
                 || hidden(&self.value(w!("SystemComponent"), true)?)
                 || hidden(&self.value(w!("NoDisplay"), true)?)
                 || hidden(&self.value(w!("Hidden"), true)?)
                 || !self.value(w!("ParentKeyName"), false)?.trim().is_empty()
-                || update(&self.value(w!("ReleaseType"), false)?)
-            {
-                return Ok(true);
-            }
-            Ok(entries.add(&name, &self.value(w!("DisplayVersion"), false)?))
+                || update(&self.value(w!("ReleaseType"), false)?);
+            let path = self
+                .read_value(w!("InstallLocation"), false, true)
+                .unwrap_or_else(|_| {
+                    entries.book.bad_path();
+                    String::new()
+                });
+            let version = if excluded {
+                String::new()
+            } else {
+                self.value(w!("DisplayVersion"), false)?
+            };
+            entries
+                .book
+                .record(source, &name, &version, &path, !excluded);
+            Ok(excluded || entries.add(&name, &version))
         }
     }
 
@@ -215,7 +236,12 @@ mod registry {
                 entries.partial = true;
                 continue;
             };
-            match item.collect(entries) {
+            let Ok(key_name) = String::from_utf16(&name[..length as usize]) else {
+                entries.partial = true;
+                continue;
+            };
+            let source = format!("{}:{}", hive == HKEY_CURRENT_USER, key_name.to_lowercase());
+            match item.collect(entries, source) {
                 Ok(false) => return false,
                 Ok(true) => (),
                 Err(Issue::Partial) => entries.partial = true,
@@ -305,6 +331,13 @@ pub(crate) fn servicing() -> Option<bool> {
         .recv_timeout(Duration::from_millis(500))
         .ok()
         .flatten()
+}
+
+#[cfg(windows)]
+pub(crate) fn read_for_review() -> (LocalInventory, crate::review::Book) {
+    let mut entries = registry::read();
+    let book = std::mem::take(&mut entries.book);
+    (entries.finish(servicing()), book)
 }
 
 #[cfg(windows)]

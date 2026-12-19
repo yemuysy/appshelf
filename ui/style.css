@@ -128,6 +128,9 @@ td:nth-child(2){font-weight:500}
 #releaseWindow::backdrop{background:#080a1f55}
 
 #suite{width:min(720px,90vw);max-height:88vh;overflow:auto}
+#suite[open]{display:flex;flex-direction:column}
+#suite>*{flex-shrink:0}
+#suite #versions{flex-shrink:1;min-height:74px;overflow:auto;overscroll-behavior:contain}
 #suite p,#suiteNote{font-size:13px;color:var(--muted);line-height:1.5;margin:10px 0}
 #versions>div{display:flex;align-items:center;gap:8px;border-bottom:1px solid var(--line);padding:6px 0}
 #versions>div>div{flex:1;min-width:0}
@@ -155,7 +158,6 @@ td:nth-child(2){font-weight:500}
 #pageStatus{font-variant-numeric:tabular-nums}
 .pageHint{display:block;margin-top:3px}
 
-.inventory th:nth-child(3){width:24%}.inventory th:last-child{width:26%}
 header .intro{min-width:0}
 .actions,.toolbar{flex-wrap:wrap}
 @media(max-width:1030px){
@@ -165,3 +167,17 @@ header .intro{min-width:0}
   .toolbar .search{flex:1;min-width:130px}
   #tabs button{padding:6px 7px;gap:5px}
 }
+
+.inventory th:last-child{width:84px}.inventory th:nth-child(3){width:19%}.inventory th:nth-child(4){width:23%}
+.inventory .detailButton{color:var(--accent);padding:6px;font-size:13px}
+#details{width:min(510px,calc(100vw - 48px));max-height:calc(100dvh - 44px);overflow:auto}
+#appName{display:block;margin:14px 0;overflow-wrap:anywhere}
+#details p{font-size:13px;margin:10px 0;line-height:1.5}
+#details p:empty,.locationActions:not(:has(button:not([hidden]))){display:none}
+#details code:not([hidden]),#comparePath:not([hidden]){display:block;font:13px/1.4 ui-monospace,Consolas,monospace;user-select:text;overflow-wrap:anywhere}
+#appPath{background:var(--sub);border-radius:8px;padding:10px;margin-bottom:12px}
+.locationActions,#comparison:not([hidden]){display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+.locationActions:last-child{justify-content:space-between}
+#comparison{background:var(--sub);font-size:13px;margin-bottom:9px;padding:9px 11px;border-radius:9px;line-height:1.5}
+#comparison>div{flex:1;min-width:180px;max-height:84px;overflow:auto;overflow-wrap:anywhere}
+#dismissCheck{font-size:13px;color:var(--accent)}

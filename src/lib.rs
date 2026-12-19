@@ -10,6 +10,7 @@ use std::{
 };
 
 mod local;
+pub mod review;
 #[cfg(windows)]
 mod scan;
 pub use local::{local_inventory, LocalInventory, LocalItem};

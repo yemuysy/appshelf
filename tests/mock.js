@@ -1,6 +1,7 @@
 window.addEventListener('error',e=>document.body.dataset.err=e.message+' '+e.lineno);const [qaLocale,scene]=location.hash.slice(1).split('-');
 localStorage.setItem('lang',qaLocale);
 const demo={format:'appshelf/1',packages:['7zip.7zip','Bruno.Bruno','DBeaver.DBeaver.Community','Git.Git','Google.Chrome.EXE','LocalSend.LocalSend','Obsidian.Obsidian','ShareX.ShareX','VSCodium.VSCodium','voidtools.Everything'].map((id,i)=>({id,version:['26.06','4.4.0','26.3.0','2.56.1','144.0.0','1.16.1','1.15.1','22.5.0','1.105','1.4.1'][i]})),manual:['My tool','Portable editor'],preferences:{'Everything.show_mouseover':true,'ShareX.ShowTray':false}};
+let requested=0,mark=false;
 let attempt=0,exportData=null,writes=0;
 let calls=0,reads=0,nextFailure=null;
 let pendingScan,releaseScan,releaseInstall,importFailure=false;
@@ -10,11 +11,19 @@ window.__TAURI__={core:{invoke:async(cmd,args)=>{
    if(scene==='offline'&&reads===3)throw 'failed';
    const items=demo.packages.map(({id,version})=>({name:id.split('.')[0],version}));
    items.push({name:'简体中文 Example',version:'2.0'});
+   if(scene==='details')return {items,batch:reads,comparison:mark?{name:'Bruno',path:'D:\\soft\\Bruno',outcome:'possibleLeftover'}:null};
    return {items,servicingKnown:true,servicing:['local','offline'].includes(scene)&&reads===1,partial:reads===2,truncated:false};
  }
+ if(cmd==='location'){
+   if(!args.batch||Object.hasOwn(args,'path')||args.name!=='Bruno')throw 'noLocation';
+   mark=args.watch;
+   return {path:'D:\\soft\\Bruno',canCompare:true};
+ }
+ if(cmd==='forget_location'){mark=false;return}
+ if(cmd==='installed_apps'){requested++;if(Object.keys(args).length)throw 'failed';throw 'openSettingsError'}
  if(cmd==='scan'){calls++;if(nextFailure)throw nextFailure}
- if(cmd==='release_info')return {version:'0.2.4',repo:'yemuysy/appshelf',windows:true};
- if(cmd==='portable_list')return ['AppShelf','DevPanel','LanBridge','FileSort','BackupManager','DocNest','QuickFind','AutoFlow'].map((name,i)=>({name,path:'D:/Apps/'+name+(name==='DevPanel'?'/Preview/':'/')+name+'.exe',version:['0.2.1','0.3.2','0.3.1','0.5.4','0.3.3','0.2.2','0.2.0','0.1.2'][i],rollback:i<7}))
+ if(cmd==='release_info')return {version:'0.2.5',repo:'yemuysy/appshelf',windows:true};
+ if(cmd==='portable_list')return ['AppShelf','DevPanel','LanBridge','FileSort','BackupManager','DocNest','QuickFind','AutoFlow',...(scene==='suite'?['SnapKit','DiskMap','ApiDesk']:[])].map((name,i)=>({name,path:'D:/Apps/'+name+(name==='DevPanel'?'/Preview/':'/')+name+'.exe',version:['0.2.1','0.3.2','0.3.1','0.5.4','0.3.3','0.2.2','0.2.0','0.1.2'][i]||'0.1.0',rollback:i<7,readOnly:i>=8}))
  if(cmd==='portable_check')return {latest:'0.2.2',newer:true,bytes:123}
  if(cmd==='scan'&&pendingScan){
    pendingScan=args.id;
@@ -47,6 +56,21 @@ addEventListener('load',async()=>{
  try{
  await wait();
  check($('rows').children.length===11&&reads===1&&!calls&&onDevice(),'local startup');
+ if(scene==='details'){
+   $('search').value='Bruno';$('search').dispatchEvent(new Event('input'));
+   const detail=$('rows').querySelector('.detailButton');
+   detail.click();await wait();
+   check($('details').open&&!localPicks.size&&!requested&&!mark&&$('appPath').textContent==='D:\\soft\\Bruno','read location');
+   $('checkOnce').click();await wait();check(mark&&!requested&&pendingCheck,'explicit check');
+   $('openWindowsApps').click();await wait();
+   check(requested===1&&$('locationState').textContent===t('openSettingsError'),'settings error');
+   $('closeDetails').click();
+   check(!detail.disabled&&$('search').value==='Bruno'&&!$('appPath').textContent,'preserve task');
+   $('refreshLocal').click();await wait();
+   check(!$('comparison').hidden&&!pendingCheck&&$('compareText').textContent.includes('Bruno')&&!calls,'compare once');
+   $('dismissCheck').click();await wait();check($('comparison').hidden&&!$('comparePath').textContent,'dismiss');
+   document.body.dataset.qa='pass';return
+ }
  if(scene==='local'){document.body.dataset.qa='pass';return}
  if(scene==='offline'){
    check($('notice').textContent===t('sourceServicing')&&!$('notice').hidden,'busy source');
@@ -115,7 +139,7 @@ addEventListener('load',async()=>{
  check(settings.open&&settings.contains($('lang'))&&settings.contains($('versionButton')),'settings');
  if(scene==='settings'){document.body.dataset.qa='pass';return}
  $('versionButton').click();await wait();
- check($('releaseWindow').open&&$('releaseWindow').textContent.includes('0.2.4'),'update');
+ check($('releaseWindow').open&&$('releaseWindow').textContent.includes('0.2.5'),'update');
  $('releaseWindow').close();await wait();
  $('finishPrefs').click();
  check(!settings.open&&document.activeElement===entry,'focus');
@@ -161,7 +185,18 @@ addEventListener('load',async()=>{
  $('home').click();$('clear').click();$('rescan').click();await wait();
  $('rows').querySelector('input').click();$('rows').children[3].querySelector('input').click();
  $('portable').click();await wait()
- check($('versions').children.length===8&&!$('versions').textContent.includes('ModelHub')&&$('versions').textContent.includes('QuickFind')&&!$('versions').textContent.includes('ProjectHub'),'portable list')
+ check($('versions').children.length===(scene==='suite'?11:8)&&!$('versions').textContent.includes('ModelHub')&&$('versions').textContent.includes('QuickFind')&&!$('versions').textContent.includes('ProjectHub'),'portable list')
+ check(!$('versions').textContent.includes('CodePinyin'),'not on the list');
+ if(scene==='suite'){
+   $('versions').scrollTop=$('versions').scrollHeight;
+   check($('versions').scrollWidth<=$('versions').clientWidth&&$('suite').scrollHeight<=$('suite').clientHeight+1,'list scrolls independently');
+   $('versions').scrollTop=0;
+ }
+ for(const [offset,name] of ['SnapKit','DiskMap','ApiDesk'].entries()){
+   const row=$('versions').children[8+offset];
+   if(scene==='suite')check(row.textContent.includes(name)&&row.textContent.includes('0.1.0')&&row.textContent.includes(t('inventoryOnly'))&&!row.querySelector('button'),'read only '+name);
+   else check(!row,'no invented entry '+name);
+ }
  const first=$('versions').firstElementChild
  first.querySelector('button').click();await wait()
  check(first.textContent.includes('0.2.1 → 0.2.2')&&first.querySelectorAll('button').length===2,'version actions')

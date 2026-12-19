@@ -57,7 +57,7 @@ function rowsOf(section=tab){
   if(page==='history')return log.map(r=>({cols:[r.time,r.id,t(r.key)+(r.code?' · '+r.code:'')],color:r.key==='success'?'good':'bad'}));
   if(page==='home'&&section==='inventory')return (inventory?.items||[]).map(item=>{
     const ok=encoder.encode(reminder(item)).length<=500;
-    return {id:rowId(item),label:reminder(item),ok,cols:[item.name,item.version||'—',t(ok?'note':'reminderOnly')]};
+    return {item,id:rowId(item),label:reminder(item),ok,cols:[item.name,item.version||'—',t(ok?'note':'reminderOnly')]};
   });
   const restoring=page==='restore',data=restoring?plan:local;
   if(!data)return [];
@@ -102,7 +102,7 @@ function navigate(next,section=next==='home'?'inventory':'packages'){
   page=next;tab=section;pageIndex=0;sort=0;dir=1;$('search').value='';render();
 }
 function render(){
-  language();
+  language();showComparison();
   const home=page==='home',hist=page==='history',loaded=home?(onDevice()?inventory:local):plan;
   for(const k of ['home','restore','history']){
     $(k).classList.toggle('selected',k===page);$(k).setAttribute('aria-pressed',String(k===page));
@@ -184,6 +184,7 @@ function table(){
     }
     tr.append(th)
   });
+  if(onDevice())tr.append(el('th',t('details')));
   function sync(){
     const pick=home?s.size:activeRows().length;
     if($('all')){
@@ -218,6 +219,13 @@ function table(){
         tile.setAttribute('aria-hidden','true');cell.prepend(tile);
       }line.append(cell);
     });
+    if(row.item){
+      const cell=el('td'),b=el('button',t('details'),'detailButton');
+      b.setAttribute('aria-haspopup','dialog');b.setAttribute('aria-label',t('appDetails')+' · '+row.label);
+      b.disabled=!!busy||closing;
+      b.onclick=e=>{e.stopPropagation();void showDetails(row.item)};
+      cell.append(b);line.append(cell);
+    }
     frag.append(line)
   }
   $('rows').replaceChildren(frag);sync();
@@ -232,6 +240,76 @@ async function cancelScan(){
   try{await invoke('cancel_scan',{id})}
   catch(e){if(busy==='scan'&&id===scanId){scanStopping=false;alertText(errorKey(e));render()}}
 }
+let compareNotice=null,detailItem=null,detailEpoch=0,pendingCheck=false;
+function showComparison(){
+ const box=$('comparison'),line=$('compareText'),path=$('comparePath');
+ box.hidden=!onDevice()||!compareNotice;
+ line.textContent=compareNotice?t(compareNotice.outcome,{name:compareNotice.name}):'';
+ path.textContent=compareNotice?.path||'';path.hidden=!path.textContent;
+ $('dismissCheck').textContent=t(pendingCheck?'dismissCheck':'dismissResult');
+ $('dismissCheck').disabled=!!busy||closing;
+}
+$('dismissCheck').onclick=async()=>{
+ if(busy||closing)return;
+ try{
+   if(pendingCheck)await invoke('forget_location');
+   pendingCheck=false;compareNotice=null;showComparison();$('refreshLocal').focus();
+ }catch{alertText('failed');render()}
+};
+async function showDetails(item){
+ if(!onDevice()||busy||closing||$('details').open)return;
+ const token=++detailEpoch;
+ detailItem={batch:inventory.batch,name:item.name,version:item.version};
+ $('appName').textContent=reminder(item);
+ $('appPath').textContent='';$('compareInfo').textContent='';
+ $('locationState').textContent=t('locationBusy');
+ $('copyPath').hidden=$('checkOnce').hidden=$('appPath').hidden=true;
+ $('details').showModal();
+ try{
+  const {path,canCompare}=await invoke('location',{...detailItem,watch:false});
+  if(token!==detailEpoch||!$('details').open)return;
+  $('locationState').textContent='';$('appPath').textContent=path;
+  $('appPath').hidden=$('copyPath').hidden=false;
+  $('checkOnce').hidden=!canCompare||pendingCheck;
+  $('compareInfo').textContent=t($('checkOnce').hidden?'cannotCompare':'checkInfo');
+ }catch(e){if(token===detailEpoch)$('locationState').textContent=t(errorKey(e))}
+}
+$('copyPath').onclick=async()=>{
+ const token=detailEpoch;
+ try{
+   await navigator.clipboard.writeText($('appPath').textContent);
+   if(token===detailEpoch)$('locationState').textContent=t('copiedPath');
+ }catch{if(token===detailEpoch)$('locationState').textContent=t('copyDenied')}
+};
+$('checkOnce').onclick=async()=>{
+ if(!detailItem||pendingCheck||$('checkOnce').disabled)return;
+ const token=detailEpoch,item=detailItem;
+ $('checkOnce').disabled=$('closeDetails').disabled=true;
+ try{
+   await invoke('location',{...item,watch:true});
+   pendingCheck=true;compareNotice={name:item.name,outcome:'pendingCheck'};showComparison();
+   if(token===detailEpoch){
+     $('checkOnce').hidden=true;$('compareInfo').textContent=t('pendingCheck',{name:item.name});
+     $('openWindowsApps').focus();
+   }
+ }catch(e){if(token===detailEpoch)$('locationState').textContent=t(errorKey(e))}
+ finally{$('checkOnce').disabled=$('closeDetails').disabled=false}
+};
+$('openWindowsApps').onclick=async()=>{
+ const token=detailEpoch;
+ $('openWindowsApps').disabled=true;
+ try{await invoke('installed_apps')}
+ catch{if(token===detailEpoch)$('locationState').textContent=t('openSettingsError')}
+ finally{$('openWindowsApps').disabled=false}
+};
+function clearDetails(){
+ if(!detailItem)return;
+ ++detailEpoch;detailItem=null;
+ for(const id of ['appName','appPath','compareInfo','locationState'])$(id).textContent='';
+}
+$('closeDetails').onclick=()=>{clearDetails();$('details').close()};
+$('details').oncancel=e=>{if($('checkOnce').disabled)e.preventDefault();else clearDetails()};
+$('details').onclose=()=>{if(!$('details').open)clearDetails()};
 async function refreshInventory(){
   if(busy||closing)return;
   busy='inventory';alertText();render();
@@ -239,9 +317,11 @@ async function refreshInventory(){
     const fresh=await invoke('local_inventory');
     const present=new Set(fresh.items.map(rowId));
     for(const key of localPicks)if(!present.has(key))localPicks.delete(key);
-    inventory=fresh;inventoryStamp=now();
+    const {comparison,...snapshot}=fresh;
+    inventory=snapshot;inventoryStamp=now();
+    pendingCheck=false;compareNotice=comparison||null;
     if(fresh.servicing)alertText('sourceServicing');
-  }catch{alertText('localError')}
+  }catch{if(!pendingCheck)compareNotice=null;alertText('localError')}
   finally{busy='';render()}
 }
 async function scan(){
@@ -384,10 +464,11 @@ async function scanSuite(){
  try{
  const apps=await invoke('portable_list')
  note.textContent=apps.length?'':t('suiteNone')
- for(const {name,path,version,rollback} of apps){
+ for(const {name,path,version,rollback,readOnly} of apps){
  const line=el('div'),title=el('div'),build=el('span',version||'—','build')
  title.append(el('b',name),el('small',path))
  if(apps.filter(a=>a.name===name).length>1)title.append(el('small',t('suiteMultiple')))
+ if(readOnly){line.append(title,build,el('span',t('inventoryOnly'),'badge'));list.append(line);continue}
  const check=el('button',t('suiteCheck'),'plain')
  line.append(title,build,check)
  const manage=async(restore,latest='')=>{
