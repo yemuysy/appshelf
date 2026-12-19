@@ -72,7 +72,7 @@ jobs:
           opts=(--verify-tag --title "AppShelf $TAG" --generate-notes)
           if [[ "$TAG" == *-* ]];then opts+=(--prerelease);fi
           gh release create "$TAG" "${opts[@]}" --notes "## AppShelf · $TAG
-          集中查看同级目录中的便携程序版本、检查更新和回退。 / Review portable versions, check for updates and restore previous builds.
+          启动即读本机软件清单，按需匹配 WinGet。超时后保留列表和选择。 / Browse installed apps offline and match with WinGet on demand. Timeouts retain your list and selection.
 
           Windows x64 · [便携版 / Portable ZIP](https://github.com/$GH_REPO/releases/download/$TAG/AppShelf-$TAG-windows-x64.zip)
 

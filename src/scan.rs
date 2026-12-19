@@ -212,6 +212,7 @@ mod tests {
             Ok("wait") => thread::sleep(Duration::from_secs(20)),
             Ok("pipe") => {
                 // The job must reap this descendant even after the direct child exits.
+                #[allow(clippy::zombie_processes)]
                 let _child = helper("wait")
                     .creation_flags(CREATE_NO_WINDOW)
                     .spawn()

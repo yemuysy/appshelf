@@ -30,9 +30,15 @@ impl Session {
             return Err("inProgress");
         }
         if let Work::Scan { id, .. } = &work {
+            // The UI keeps its previous selection. Only a completed full scan can
+            // authorize another install or settings restore, even after cancellation.
+            self.installed = None;
             if self.cancelled_scan.take() == Some(*id) {
                 return Err("scanCancelled");
             }
+        }
+        if matches!(work, Work::Restore) && self.installed.is_none() {
+            return Err("scanFailed");
         }
         self.work = Some(work);
         Ok(())
@@ -83,6 +89,12 @@ async fn background<T: Send + 'static>(
         .map_err(|_| "failed")?
 }
 #[tauri::command]
+async fn local_inventory() -> Result<appshelf::LocalInventory> {
+    // Never write registry results into Session::installed.
+    background(appshelf::local_inventory).await
+}
+
+#[tauri::command]
 async fn scan(
     id: u64,
     window: WebviewWindow,
@@ -100,10 +112,8 @@ async fn scan(
         if cancel.load(Ordering::Acquire) && !matches!(result, Err("scanCleanup")) {
             result = Err("scanCancelled");
         }
-        match &result {
-            Ok(value) => s.installed = Some(value.manifest.clone()),
-            Err("scanCancelled") => (),
-            Err(_) => s.installed = None,
+        if let Ok(value) = &result {
+            s.installed = Some(value.manifest.clone());
         }
         s.finish()
     };
@@ -244,6 +254,7 @@ fn main() {
             versions::portable_task,
             versions::release_info,
             versions::release_task,
+            local_inventory,
             scan,
             cancel_scan,
             save,
@@ -260,8 +271,37 @@ mod lifecycle {
     use super::*;
 
     #[test]
+    fn failed_or_cancelled_scan_revokes_restore_access() {
+        let mut s = Session {
+            plan: Some(Manifest::default()),
+            ..Session::default()
+        };
+        let scan = |id| Work::Scan {
+            id,
+            cancel: Arc::new(AtomicBool::new(false)),
+        };
+        assert_eq!(s.begin(Work::Restore), Err("scanFailed"));
+        s.installed = Some(Manifest::default());
+        s.begin(scan(1)).unwrap();
+        assert!(!s.finish());
+        assert!(s.plan.is_some());
+        assert_eq!(s.begin(Work::Restore), Err("scanFailed"));
+        s.installed = Some(Manifest::default());
+        s.cancel(2);
+        assert_eq!(s.begin(scan(2)), Err("scanCancelled"));
+        assert_eq!(s.begin(Work::Restore), Err("scanFailed"));
+        s.begin(scan(3)).unwrap();
+        s.installed = Some(Manifest::default());
+        assert!(!s.finish());
+        s.begin(Work::Restore).unwrap();
+    }
+
+    #[test]
     fn pending_close_blocks_the_next_item() {
-        let mut s = Session::default();
+        let mut s = Session {
+            installed: Some(Manifest::default()),
+            ..Session::default()
+        };
         s.begin(Work::Restore).unwrap();
         assert_eq!(s.begin(Work::Restore), Err("inProgress"));
         assert!(s.request_close());

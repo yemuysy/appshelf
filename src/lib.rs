@@ -9,8 +9,10 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
+mod local;
 #[cfg(windows)]
 mod scan;
+pub use local::{local_inventory, LocalInventory, LocalItem};
 
 pub type Result<T> = std::result::Result<T, &'static str>;
 pub type Options = BTreeMap<String, bool>;
@@ -456,6 +458,7 @@ pub fn inventory_with_cancel(cancel: &AtomicBool) -> Result<Inventory> {
     }
     #[cfg(windows)]
     {
+        local::ready(cancel, local::servicing)?;
         let (mut manifest, multiple) = scan::export(cancel)?;
         let mut issues = vec![];
         for app in ["ShareX", "Everything"] {

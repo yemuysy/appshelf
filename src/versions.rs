@@ -128,7 +128,6 @@ const APPS: &[(&str, &str)] = &[
     ("DocNest", "yemuysy/docnest"),
     ("QuickFind", "yemuysy/quickfind"),
     ("AutoFlow", "yemuysy/autoflow"),
-    ("ModelHub", "yemuysy/modelhub"),
 ];
 fn targets() -> Result<Vec<Value>, ()> {
     let exe = std::env::current_exe().map_err(|_| ())?;
@@ -254,8 +253,10 @@ mod tests {
             assert!(repos.insert(repo));
             assert!(repo.starts_with("yemuysy/"));
         }
-        assert_eq!(APPS.len(), 9);
+        assert_eq!(APPS.len(), 8);
         assert!(APPS.contains(&("QuickFind", "yemuysy/quickfind")));
+        assert!(names.contains("DocNest"));
+        assert!(!names.contains("ModelHub"));
         assert!(!names.contains("ProjectHub"));
         assert!(!repos.contains("yemuysy/projecthub"));
     }

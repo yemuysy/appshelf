@@ -154,3 +154,14 @@ td:nth-child(2){font-weight:500}
 #pager button:disabled{color:var(--muted)}
 #pageStatus{font-variant-numeric:tabular-nums}
 .pageHint{display:block;margin-top:3px}
+
+.inventory th:nth-child(3){width:24%}.inventory th:last-child{width:26%}
+header .intro{min-width:0}
+.actions,.toolbar{flex-wrap:wrap}
+@media(max-width:1030px){
+  .actions{gap:5px}
+  .actions .plain,.actions .primary{font-size:12px;padding:6px 9px}
+  .toolbar{gap:8px}
+  .toolbar .search{flex:1;min-width:130px}
+  #tabs button{padding:6px 7px;gap:5px}
+}

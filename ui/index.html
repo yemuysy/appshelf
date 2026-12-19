@@ -29,7 +29,8 @@
       <h1 id="title"></h1>
     </div>
     <div class="actions">
-      <button id="rescan" class="plain"><i data-icon="refresh"></i><span data-t="rescan"></span></button>
+      <button id="refreshLocal" class="plain" aria-keyshortcuts="Control+r"><i data-icon="refresh"></i><span data-t="refreshLocal"></span></button>
+      <button id="rescan" class="plain"><span data-t="rescan"></span></button>
       <button id="action" class="primary"></button>
     </div>
   </header>
@@ -56,7 +57,7 @@
       <div id="prefLinks"></div>
     </div>
     <p id="prefAlert" role="alert"></p>
-    <div class="settingsEnd"><span class="version">AppShelf 0.2.3</span><button id="finishPrefs" class="primary" data-t="finishPrefs"></button></div>
+    <div class="settingsEnd"><span class="version">AppShelf 0.2.4</span><button id="finishPrefs" class="primary" data-t="finishPrefs"></button></div>
   </form>
 </dialog>
 <dialog id="confirm">
@@ -67,6 +68,6 @@
 <dialog id="suite" aria-labelledby="suiteTitle">
 <h2 id="suiteTitle" data-t="portable"></h2><p data-t="suiteHelp"></p>
 <div id="versions"></div><div id="suiteNote" role="status"></div>
-<div class="actions"><button id="scanSuite" class="plain" data-t="rescan"></button><button id="suiteClose" class="primary" data-t="suiteClose"></button></div>
+<div class="actions"><button id="scanSuite" class="plain" data-t="refreshLocal"></button><button id="suiteClose" class="primary" data-t="suiteClose"></button></div>
 </dialog>
 </body></html>
