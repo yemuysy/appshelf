@@ -126,12 +126,15 @@ const APPS: &[(&str, &str)] = &[
     ("DevPanel", "yemuysy/devpanel"),
     ("LanBridge", "yemuysy/lanbridge"),
     ("DocNest", "yemuysy/docnest"),
-    ("ProjectHub", "yemuysy/projecthub"),
+    ("QuickFind", "yemuysy/quickfind"),
     ("AutoFlow", "yemuysy/autoflow"),
     ("ModelHub", "yemuysy/modelhub"),
 ];
 fn targets() -> Result<Vec<Value>, ()> {
     let exe = std::env::current_exe().map_err(|_| ())?;
+    targets_for(&exe)
+}
+fn targets_for(exe: &std::path::Path) -> Result<Vec<Value>, ()> {
     let base = exe.parent().and_then(std::path::Path::parent).ok_or(())?;
     let mut paths = vec![];
     for (name, _) in APPS {
@@ -236,4 +239,37 @@ pub async fn portable_task(
     })
     .await
     .map_err(|_| ())?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn catalog_only_contains_active_apps() {
+        let mut names = std::collections::BTreeSet::new();
+        let mut repos = std::collections::BTreeSet::new();
+        for &(app, repo) in APPS {
+            assert!(names.insert(app));
+            assert!(repos.insert(repo));
+            assert!(repo.starts_with("yemuysy/"));
+        }
+        assert_eq!(APPS.len(), 9);
+        assert!(APPS.contains(&("QuickFind", "yemuysy/quickfind")));
+        assert!(!names.contains("ProjectHub"));
+        assert!(!repos.contains("yemuysy/projecthub"));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "Read file versions only from a nominated installation / 只读核对指定安装目录"]
+    fn verify_local_catalog() {
+        let root = std::env::var_os("APPSHELF_VERIFY_EXE").unwrap();
+        let list = targets_for(std::path::Path::new(&root)).unwrap();
+        assert!(!list.is_empty());
+        for item in &list {
+            assert!(item["version"].as_str().and_then(parts).is_some());
+            println!("{} {} {}", item["name"], item["version"], item["rollback"]);
+        }
+    }
 }

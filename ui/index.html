@@ -19,9 +19,7 @@
     <button class="host" id="export"><i data-icon="save"></i><span data-t="export"></span></button>
   </nav>
   <footer>
-    <label for="lang"><i data-icon="globe"></i><span data-t="language"></span></label>
-    <select id="lang"><option value="auto" data-t="auto"></option><option value="zh">简体中文</option><option value="en">English</option></select>
-    <div class="version"><span>AppShelf 0.2.1</span><span>Windows</span></div>
+    <button id="openSettings" class="host" aria-keyshortcuts="Control+," aria-haspopup="dialog"><i data-icon="settings"></i><span data-t="appSettings"></span></button>
   </footer>
 </aside>
 <main>
@@ -44,9 +42,23 @@
       <table><thead><tr id="cols"></tr></thead><tbody id="rows"></tbody></table>
       <div id="empty" hidden><i data-icon="books"></i><h2></h2><p></p></div>
     </div>
-    <div class="bottom"><span id="counts"></span><button id="clear"></button></div>
+    <div class="bottom"><span id="counts" role="status"></span><div id="pager" hidden><button id="prevPage" data-t="prevPage"></button><span id="pageStatus"></span><button id="nextPage" data-t="nextPage"></button></div><button id="clear"></button></div>
   </article>
 </main>
+<dialog id="appSettings" aria-labelledby="settingsTitle">
+  <form method="dialog">
+    <h2 id="settingsTitle" data-t="settingsTitle"></h2>
+    <div class="settingRows">
+      <div class="languageRow">
+        <label for="lang"><i data-icon="globe"></i><span data-t="language"></span></label>
+        <select id="lang" autofocus><option value="auto" data-t="auto"></option><option value="zh">简体中文</option><option value="en">English</option></select>
+      </div>
+      <div id="prefLinks"></div>
+    </div>
+    <p id="prefAlert" role="alert"></p>
+    <div class="settingsEnd"><span class="version">AppShelf 0.2.2</span><button id="finishPrefs" class="primary" data-t="finishPrefs"></button></div>
+  </form>
+</dialog>
 <dialog id="confirm">
   <h2 id="prompt"></h2><p id="warning"></p>
   <ul id="review"></ul>

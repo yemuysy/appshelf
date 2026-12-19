@@ -35,10 +35,8 @@ nav p{padding:6px 10px;font-size:12px;color:var(--muted)}
 .dot{margin-left:auto;flex:none;color:var(--muted);font-size:12px}
 .dot.on{color:var(--ok)}.dot.bad{color:var(--warn)}
 footer{margin-top:auto;padding:16px 9px 0}
-footer label{display:flex;gap:8px;font-size:13px;align-items:center;margin-bottom:9px}
 select{border:1px solid var(--line);background:var(--body);border-radius:7px;width:100%;font-size:13px;padding:6px}
 .version,.bottom,#status,.crumb{font-size:12px;color:var(--muted)}
-.version{margin-top:14px;display:flex;justify-content:space-between}
 main{flex:1;min-width:0;display:flex;flex-direction:column;padding:20px 24px 0}
 header,.actions,.toolbar,.bottom,#status,.crumb{display:flex;align-items:center}
 header,.toolbar,.bottom{justify-content:space-between}header{gap:12px}.actions{gap:8px;justify-content:flex-end}
@@ -124,7 +122,6 @@ td:nth-child(2){font-weight:500}
 #review li+li{border-top:1px solid var(--line)}
 @media(max-width:1030px){th,td{padding:0 7px}.check{width:31px;padding-left:9px}.toolbar .search{max-width:155px}#tabs button{padding:6px 8px;font-size:12.5px}.preferences.restore th{font-size:11px}.preferences.restore th:nth-child(3){width:29%}#status{margin-bottom:13px}}
 
-#versionButton{display:block;margin:6px auto 0;padding:4px 7px;min-height:23px;border:none;font:inherit;font-size:12px;color:var(--accent,#1564c8);border-radius:6px;background:transparent;cursor:pointer}
 #releaseWindow{color:CanvasText;background:Canvas;border:1px solid GrayText;border-radius:15px;padding:23px;width:min(470px,85vw);max-height:85vh;overflow:auto}
 #releaseWindow p,#releaseWindow code{font-size:13px;line-height:1.55;display:block;white-space:pre-line;max-height:155px;overflow:auto;overflow-wrap:anywhere;margin:12px 0;color:inherit;user-select:text}
 #releaseWindow button{color:ButtonText;background:ButtonFace;padding:6px 11px;margin:4px 7px 4px 0;font-size:13px;border-radius:9px;cursor:pointer;border:1px solid GrayText}
@@ -136,3 +133,24 @@ td:nth-child(2){font-weight:500}
 #versions>div>div{flex:1;min-width:0}
 #versions small{display:block;overflow-wrap:anywhere;color:var(--muted);user-select:text}
 #versions .build{font-variant-numeric:tabular-nums;color:var(--accent)}
+
+#appSettings{width:min(440px,92vw);max-height:90vh;overflow:auto;background:var(--panel);padding:22px}
+#settingsTitle{margin:0 0 16px;font-size:19px;font-weight:620;letter-spacing:-.3px}
+.settingRows{border-radius:10px;border:1px solid var(--line);background:var(--body)}
+.languageRow,.settingsEnd{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.languageRow{padding:12px 14px}
+.languageRow label{display:flex;gap:8px;font-size:14px;align-items:center;margin:0;font-weight:500}
+.languageRow select{width:46%;min-width:120px}
+#versionButton{width:100%;justify-content:space-between;min-height:39px;white-space:normal;text-align:left;border-top:1px solid var(--line);border-radius:0 0 9px 9px;color:var(--accent);padding:7px 14px;outline-offset:-3px}
+#versionButton::after{content:'›';font-size:18px;line-height:1}
+#versionButton:hover,#pager button:enabled:hover{background:var(--hover)}
+#prefAlert{font-size:13px;color:var(--warn);margin-top:10px}
+#prefAlert:empty{display:none}
+.settingsEnd{margin-top:18px}
+#releaseWindow{max-height:90vh;overflow:auto}
+.bottom{gap:8px;flex-wrap:wrap}
+#pager{display:flex;align-items:center;gap:8px}
+#pager button{padding:5px 8px;font-size:13px;color:var(--accent);border-radius:6px}
+#pager button:disabled{color:var(--muted)}
+#pageStatus{font-variant-numeric:tabular-nums}
+.pageHint{display:block;margin-top:3px}

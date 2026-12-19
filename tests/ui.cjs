@@ -10,7 +10,7 @@ try{
   fs.copyFileSync('tests/mock.js',path.join(dir,'mock.js'));
   const file=path.join(dir,'test.html');
   fs.writeFileSync(file,fs.readFileSync('ui/index.html','utf8').replace('<script defer','<script src="mock.js"></script><script defer'));
-  for (const [key,width,dark] of [['en-suite',900,true],['zh-suite',900,false],['zh',1130,false],['en-preview',880,true],['en-prefs',880,false],['zh-preview',880,true]]){
+  for (const [key,width,dark] of [['en-pages',880,true],['zh-pages',1130,false],['en-suite',900,true],['zh-suite',900,false],['zh',1130,false],['en-preview',880,true],['en-prefs',880,false],['zh-preview',880,true]]){
     const args=['--headless=new','--disable-gpu','--no-first-run','--disable-background-networking','--disable-extensions','--disable-sync','--user-data-dir='+path.join(dir,key),'--window-size='+width+',590','--virtual-time-budget=2400','--dump-dom'];
     if(dark)args.push('--force-dark-mode');
     const p=spawnSync(browser,[...args,pathToFileURL(file).href+'#'+key],{encoding:'utf8',windowsHide:true,timeout:30000});
