@@ -289,8 +289,16 @@ mod tests {
                 .unwrap()
                 .as_nanos()
         ));
-        let app = base.join("AppShelf").join("AppShelf.exe");
         fs::create_dir(&base).unwrap();
+        // Hosted runners can expose TEMP through a short name or a junction.
+        // Build the fixture under its physical path, as current_exe would.
+        // Keep inventory's stricter path comparison unchanged.
+        let physical = base.canonicalize().unwrap();
+        #[cfg(windows)]
+        let physical =
+            std::path::PathBuf::from(physical.to_str().unwrap().trim_start_matches(r"\\?\"));
+        let base = physical;
+        let app = base.join("AppShelf").join("AppShelf.exe");
         assert!(available_paths(&app).unwrap().is_empty());
         for (index, &(name, _)) in INVENTORY_ONLY.iter().enumerate() {
             let dir = base.join(name);
